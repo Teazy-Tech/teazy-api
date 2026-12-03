@@ -17,6 +17,7 @@ const sql = postgres(env.DATABASE_URL, {
 
 const app = createApp({
   logger,
+  corsOrigins: env.CORS_ORIGINS,
   readiness: async () => {
     await sql`select 1`;
     return true;
