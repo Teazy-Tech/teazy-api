@@ -39,6 +39,22 @@ const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 /**
+ * Validates only `DATABASE_URL`. Drizzle tooling (`db:pull`, `db:generate`)
+ * needs the database but not the AI or payment keys, so it must not require a
+ * fully populated application environment.
+ */
+export function loadDatabaseUrl(source: NodeJS.ProcessEnv = process.env): string {
+  const result = postgresUrl.safeParse(source.DATABASE_URL);
+
+  if (!result.success) {
+    const issue = result.error.issues[0]?.message ?? "missing";
+    throw new Error(`Invalid DATABASE_URL: ${issue}`);
+  }
+
+  return result.data;
+}
+
+/**
  * Validates the process environment. Called once at startup; throws with a
  * readable list of every problem so a misconfigured deploy fails immediately.
  */
