@@ -29,7 +29,10 @@
     "db:migrate": "drizzle-kit migrate",
     "db:pull": "drizzle-kit pull",
     "db:studio": "drizzle-kit studio",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "eval": "tsx src/ai/evals/cli.ts",
+    "eval:baseline": "tsx src/ai/evals/cli.ts --write-baseline",
+    "eval:ci": "tsx src/ai/evals/cli.ts --ci",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm eval:ci && pnpm build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
