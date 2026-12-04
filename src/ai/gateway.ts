@@ -1,4 +1,6 @@
 import type { z } from "zod";
+import { createCircuitBreaker, type CircuitBreaker } from "./decorators/circuitBreaker.js";
+import { DEFAULT_RETRY_POLICY, withJitteredRetry, type RetryPolicy } from "./decorators/retry.js";
 import { AiError, toAiError, type AttemptFailure } from "./errors.js";
 import { AI_ROUTES, type AiRoutes, type AiTask, type TaskRoute } from "./routes.config.js";
 import { parseStructured, retryInstruction, toProviderSchema, type Repair } from "./structured.js";
@@ -13,7 +15,7 @@ import type {
 /**
  * The only entry point for AI calls (README rule 6). Services ask for a task;
  * the gateway picks the model from `routes.config.ts`, applies the timeout and
- * falls back to the second model when the first one fails.
+ * falls back to the second model when the first one fails. A circuit breaker skips a model that keeps failing; transient failures get one jittered retry.
  */
 
 export interface GenerateOptions {
@@ -67,6 +69,13 @@ export interface AiGatewayDeps {
   routes?: AiRoutes;
   onAttempt?: (event: AttemptEvent) => void;
   now?: () => number;
+  /**
+   * When a model keeps failing, later calls skip it and go to the fallback.
+   * A default breaker is used if this is omitted (5 failures, 30s reset).
+   */
+  circuitBreaker?: CircuitBreaker;
+  /** Extra try with jitter on rate limits and unavailability. */
+  retry?: RetryPolicy;
 }
 
 export interface AiGateway {
@@ -133,9 +142,13 @@ async function callWithTimeout(
   }
 }
 
+const DEFAULT_BREAKER = { failureThreshold: 5, resetMs: 30_000 };
+
 export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const routes = deps.routes ?? AI_ROUTES;
   const now = deps.now ?? (() => Date.now());
+  const breaker = deps.circuitBreaker ?? createCircuitBreaker(DEFAULT_BREAKER);
+  const retry = deps.retry ?? DEFAULT_RETRY_POLICY;
 
   async function generate(
     task: AiTask,
@@ -152,11 +165,39 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     for (const { ref, role } of candidates) {
       const provider = deps.providers[ref.provider];
       const started = now();
+      const circuitKey = breaker.key(ref.provider, ref.model);
+
+      if (!breaker.allow(circuitKey)) {
+        const error = new AiError(
+          "CIRCUIT_OPEN",
+          `${ref.provider}/${ref.model} circuit is open`,
+          ref,
+        );
+        deps.onAttempt?.({
+          task,
+          ...ref,
+          role,
+          ok: false,
+          durationMs: now() - started,
+          errorCode: error.code,
+        });
+        failures.push({
+          provider: ref.provider,
+          model: ref.model,
+          code: error.code,
+        });
+        continue;
+      }
+
       try {
         if (!provider) {
           throw new AiError("NOT_CONFIGURED", `${ref.provider} is not configured`, ref);
         }
-        const response = await callWithTimeout(provider, ref, route, request, options.signal);
+        const response = await withJitteredRetry(
+          () => callWithTimeout(provider, ref, route, request, options.signal),
+          retry,
+        );
+        breaker.recordSuccess(circuitKey);
         deps.onAttempt?.({ task, ...ref, role, ok: true, durationMs: now() - started });
         return {
           ...response,
@@ -168,6 +209,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         };
       } catch (err) {
         const error = toAiError(err, ref);
+        if (error.code !== "ABORTED") breaker.recordFailure(circuitKey);
         deps.onAttempt?.({
           task,
           ...ref,

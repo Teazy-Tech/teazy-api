@@ -24,6 +24,8 @@ export type AiErrorCode =
   | "NOT_CONFIGURED"
   /** The caller cancelled the request. */
   | "ABORTED"
+  /** The circuit breaker is open for this model, so the call was skipped. */
+  | "CIRCUIT_OPEN"
   /** Output did not match the expected schema, even after repair and one retry. */
   | "INVALID_OUTPUT"
   /** Every model on the route failed. Maps to the API error code PROVIDER_UNAVAILABLE. */
