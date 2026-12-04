@@ -17,6 +17,8 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 | `decorators/stores.ts` | AI-02 | `AiCallStore` and `AiCacheStore`; in-memory implementations for tests                     |
 | `repairs/worksheet.ts` | AI-03 | `normalizeWorksheet`, the task-specific structured-output repair                          |
 | `evals/cases/`         | AI-00 | 20 to 30 synthetic cases per task for AI-04                                               |
+| `evals/harness.ts`     | AI-04 | Fixture eval runner, rubric scoring and the CI comparison                                 |
+| `evals/baseline/`      | AI-04 | Committed baseline report; `pnpm eval:ci` fails if the score drops                        |
 
 ## Using the gateway
 
@@ -67,3 +69,11 @@ Also in AI-03 (week 2):
 ## Usage, cost and cache (AI-02)
 
 Pass a `meter` and a `cache` into `createAiGateway`. Every `generate` call writes one row (including cache hits and failures). A repeated identical request with the same prompt version is a cache hit and makes no provider calls. Rows never store prompts or answers. The meter can be wired to the `ai_calls` table once API-03 is merged; tests use an in-memory store. Prices in `decorators/prices.ts` are working estimates pending tech-lead confirmation.
+
+## Eval harness (AI-04)
+
+`pnpm eval` scores the committed synthetic cases against fixture answers, using structural checks taken from each case's rubric (JSON shape, section order, typography, marks totals, and similar). Qualitative checks, such as whether a quiz answer is supported by the lesson text, are listed as unevaluated; they need a teacher review or a live-model judge.
+
+`pnpm eval:baseline` writes `evals/baseline/report.json` (scores plus a hash of the prompt files and `routes.config.ts`). `pnpm eval:ci` reruns the harness and fails if that score falls, or if the prompts or routes changed and the baseline was not updated.
+
+This is a fixture baseline, so CI stays deterministic without API keys. A live baseline of the current models can be added once staging keys are available.
