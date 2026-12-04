@@ -1,10 +1,12 @@
 import express, { type Express, type RequestHandler } from "express";
+import swaggerUi from "swagger-ui-express";
 import { createLogger, type Logger } from "./core/logger.js";
 import { errorHandler, type ErrorReporter } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
 import { rawBody } from "./middleware/rawBody.js";
 import { requestContext } from "./middleware/requestContext.js";
 import { security } from "./middleware/security.js";
+import { buildOpenApiDocument } from "./openapi/document.js";
 
 export type ReadinessCheck = () => Promise<boolean>;
 
@@ -24,6 +26,8 @@ export interface AppOptions {
   requestTimeoutMs?: number;
   jsonLimit?: string | number;
   reportError?: ErrorReporter;
+  /** Serve Swagger UI at `/api/docs`. Enable only outside production. */
+  exposeDocs?: boolean;
 }
 
 const readinessTimeoutMs = 2_000;
@@ -72,6 +76,15 @@ export function createApp(options: AppOptions = {}): Express {
   }
 
   app.use(express.json({ limit: options.jsonLimit ?? DEFAULT_JSON_LIMIT }));
+
+  const openApiDocument = buildOpenApiDocument();
+  app.get("/api/v1/openapi.json", (_req, res) => {
+    res.json(openApiDocument);
+  });
+
+  if (options.exposeDocs === true) {
+    app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  }
 
   if (apiRouter !== undefined) {
     app.use("/api/v1", apiRouter);

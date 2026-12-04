@@ -14,6 +14,7 @@ export const ERROR_STATUS = {
   RATE_LIMITED: 429,
   QUOTA_EXCEEDED: 429,
   INTERNAL: 500,
+  NOT_IMPLEMENTED: 501,
   PROVIDER_UNAVAILABLE: 503,
   REQUEST_TIMEOUT: 504,
 } as const;
@@ -31,6 +32,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ErrorCode, string> = {
   RATE_LIMITED: "Too many requests. Please try again later.",
   QUOTA_EXCEEDED: "You have reached your usage limit.",
   INTERNAL: "Something went wrong.",
+  NOT_IMPLEMENTED: "This endpoint is not implemented yet.",
   PROVIDER_UNAVAILABLE: "A required service is temporarily unavailable.",
   REQUEST_TIMEOUT: "The request took too long to complete.",
 };

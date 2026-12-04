@@ -24,6 +24,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "openapi": "tsx src/openapi/generate.ts",
+    "openapi:check": "pnpm openapi && git diff --exit-code -- openapi/openapi.json",
+    "openapi:diff": "redocly diff",
     "mock": "prism mock openapi/openapi.json --port 4010",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
@@ -53,6 +55,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@redocly/cli": "^2.87.0",
     "@stoplight/prism-cli": "^5.16.0",
     "@testcontainers/postgresql": "^12.2.1",
     "@types/cors": "^2.8.19",
