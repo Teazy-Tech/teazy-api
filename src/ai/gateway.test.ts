@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiError } from "./errors.js";
+import { createCircuitBreaker } from "./decorators/circuitBreaker.js";
 import { createAiGateway, type AttemptEvent } from "./gateway.js";
 import { createFakeProvider } from "./providers/fake.js";
 import { AI_ROUTES, type AiRoutes, type TaskRoute } from "./routes.config.js";
@@ -171,5 +172,50 @@ describe("routes.config", () => {
       expect(config.timeoutMs, task).toBeGreaterThan(0);
       expect(config.maxOutputTokens, task).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("AI gateway: circuit breaker and jittered retry", () => {
+  const instantRetry = { extraAttempts: 1, baseDelayMs: 0, sleep: async () => undefined };
+
+  it("skips the primary and uses the fallback once the breaker is open", async () => {
+    const gemini = createFakeProvider("gemini", [
+      new AiError("UNAVAILABLE", "down", { status: 503 }),
+    ]);
+    const openai = createFakeProvider("openai", ["fallback answer"]);
+    const breaker = createCircuitBreaker({ failureThreshold: 1, resetMs: 60_000 });
+    const gateway = createAiGateway({
+      providers: { gemini, openai },
+      routes,
+      circuitBreaker: breaker,
+      retry: instantRetry,
+    });
+
+    const first = await gateway.generate("quiz", request);
+    expect(first.usedFallback).toBe(true);
+    expect(gemini.calls.length).toBeGreaterThanOrEqual(1);
+
+    const before = gemini.calls.length;
+    const second = await gateway.generate("quiz", request);
+    expect(second).toMatchObject({ text: "fallback answer", usedFallback: true });
+    expect(gemini.calls).toHaveLength(before);
+    expect(second.failures.some((failure) => failure.code === "CIRCUIT_OPEN")).toBe(true);
+  });
+
+  it("retries a rate-limited primary once before falling back", async () => {
+    const gemini = createFakeProvider("gemini", [
+      new AiError("RATE_LIMITED", "busy", { status: 429 }),
+    ]);
+    const openai = createFakeProvider("openai", ["fallback answer"]);
+    const gateway = createAiGateway({
+      providers: { gemini, openai },
+      routes,
+      retry: instantRetry,
+    });
+
+    const result = await gateway.generate("quiz", request);
+    expect(result.text).toBe("fallback answer");
+    expect(gemini.calls).toHaveLength(2);
+    expect(openai.calls).toHaveLength(1);
   });
 });

@@ -11,6 +11,8 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 | `structured.ts`        | AI-03 | JSON extraction, generic repair (fences, trailing commas), Zod validation, retry message  |
 | `providers/`           | AI-01 | `gemini.ts`, `openai.ts` (the only files that import vendor SDKs), `fake.ts` for tests    |
 | `prompts/<task>/vN.md` | AI-00 | Versioned prompts; `prompts/README.md` is the inventory of legacy prompts and model calls |
+| `decorators/`          | AI-03 | Circuit breaker and jittered retry for transient provider failures                        |
+| `repairs/worksheet.ts` | AI-03 | `normalizeWorksheet`, the task-specific structured-output repair                          |
 | `evals/cases/`         | AI-00 | 20 to 30 synthetic cases per task for AI-04                                               |
 
 ## Using the gateway
@@ -38,7 +40,7 @@ const result = await gateway.generate("quiz", {
 - If both models fail, `generate` throws `AiError` with code `PROVIDER_UNAVAILABLE` and the list of failed attempts. Map it to the API error `PROVIDER_UNAVAILABLE` once `core/errors.ts` exists (API-02).
 - Error messages and attempt events never contain prompts, student text, model output or keys.
 
-## Structured output (AI-03, first half)
+## Structured output (AI-03)
 
 ```ts
 const { data, retried } = await gateway.generateStructured("quiz", QuizSchema, request, {
@@ -51,4 +53,8 @@ const { data, retried } = await gateway.generateStructured("quiz", QuizSchema, r
 3. If invalid, retries once with the reply and the validation errors (paths and messages only) attached.
 4. If still invalid, throws `AiError` `INVALID_OUTPUT` with the issues. Provider failures still fall back as in `generate`.
 
-Still to do in week 2: retry with jitter and a circuit breaker in `decorators/`, so that once a model keeps failing its traffic goes straight to the fallback.
+Also in AI-03 (week 2):
+
+- Transient provider failures (`RATE_LIMITED`, `UNAVAILABLE`) get one extra try with jitter, in `decorators/retry.ts`.
+- A per-model circuit breaker in `decorators/circuitBreaker.ts` skips a model once it keeps failing, so traffic goes straight to the fallback.
+- `repairs/worksheet.ts` ports `normalizeWorksheet` for `generateStructured("resource-worksheet", schema, request, { repair: normalizeWorksheet })`.
