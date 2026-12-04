@@ -12,6 +12,9 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 | `providers/`           | AI-01 | `gemini.ts`, `openai.ts` (the only files that import vendor SDKs), `fake.ts` for tests    |
 | `prompts/<task>/vN.md` | AI-00 | Versioned prompts; `prompts/README.md` is the inventory of legacy prompts and model calls |
 | `decorators/`          | AI-03 | Circuit breaker and jittered retry for transient provider failures                        |
+| `decorators/prices.ts` | AI-02 | Model price table and cost estimate                                                       |
+| `decorators/cache.ts`  | AI-02 | Content-addressed cache key, including the prompt version                                 |
+| `decorators/stores.ts` | AI-02 | `AiCallStore` and `AiCacheStore`; in-memory implementations for tests                     |
 | `repairs/worksheet.ts` | AI-03 | `normalizeWorksheet`, the task-specific structured-output repair                          |
 | `evals/cases/`         | AI-00 | 20 to 30 synthetic cases per task for AI-04                                               |
 
@@ -21,6 +24,8 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 const gateway = createAiGateway({
   providers: createProviders({ geminiApiKey, openaiApiKey }), // keys from config/env.ts
   onAttempt: (event) => logger.info(event, "ai attempt"), // no prompt or output in the event
+  cache, // optional
+  meter, // optional; writes one ai_calls row per generate call
 });
 
 const result = await gateway.generate("quiz", {
@@ -58,3 +63,7 @@ Also in AI-03 (week 2):
 - Transient provider failures (`RATE_LIMITED`, `UNAVAILABLE`) get one extra try with jitter, in `decorators/retry.ts`.
 - A per-model circuit breaker in `decorators/circuitBreaker.ts` skips a model once it keeps failing, so traffic goes straight to the fallback.
 - `repairs/worksheet.ts` ports `normalizeWorksheet` for `generateStructured("resource-worksheet", schema, request, { repair: normalizeWorksheet })`.
+
+## Usage, cost and cache (AI-02)
+
+Pass a `meter` and a `cache` into `createAiGateway`. Every `generate` call writes one row (including cache hits and failures). A repeated identical request with the same prompt version is a cache hit and makes no provider calls. Rows never store prompts or answers. The meter can be wired to the `ai_calls` table once API-03 is merged; tests use an in-memory store. Prices in `decorators/prices.ts` are working estimates pending tech-lead confirmation.
