@@ -1,6 +1,9 @@
 import type { z } from "zod";
+import { buildCacheKey } from "./decorators/cache.js";
 import { createCircuitBreaker, type CircuitBreaker } from "./decorators/circuitBreaker.js";
+import { estimateCostUsd, type ModelPrice } from "./decorators/prices.js";
 import { DEFAULT_RETRY_POLICY, withJitteredRetry, type RetryPolicy } from "./decorators/retry.js";
+import type { AiCacheStore, AiCallStore } from "./decorators/stores.js";
 import { AiError, toAiError, type AttemptFailure } from "./errors.js";
 import { AI_ROUTES, type AiRoutes, type AiTask, type TaskRoute } from "./routes.config.js";
 import { parseStructured, retryInstruction, toProviderSchema, type Repair } from "./structured.js";
@@ -21,6 +24,10 @@ import type {
 export interface GenerateOptions {
   /** Cancels the whole call, including the fallback. */
   signal?: AbortSignal;
+  /** Prompt file version included in the cache key, for example "v1". */
+  promptVersion?: string;
+  /** Authenticated user, if known. Never taken from the prompt. */
+  userId?: string;
 }
 
 export interface GenerateResult extends ProviderResponse {
@@ -31,11 +38,13 @@ export interface GenerateResult extends ProviderResponse {
   usedFallback: boolean;
   /** Failures before the answer (empty when the primary answered). */
   failures: AttemptFailure[];
+  /** True when the answer was served from the cache with no provider call. */
+  cached: boolean;
 }
 
 /**
  * Emitted once per model attempt. Carries no prompt, output or student data,
- * so it is safe to log and, later, to meter (AI-02).
+ * so it is safe to log and to meter (AI-02).
  */
 export interface AttemptEvent {
   task: AiTask;
@@ -76,6 +85,12 @@ export interface AiGatewayDeps {
   circuitBreaker?: CircuitBreaker;
   /** Extra try with jitter on rate limits and unavailability. */
   retry?: RetryPolicy;
+  /** Content-addressed answer cache. A hit makes no provider calls. */
+  cache?: AiCacheStore;
+  /** Records one `ai_calls` row per `generate` call. */
+  meter?: AiCallStore;
+  /** Override the default model price table. */
+  prices?: Record<string, ModelPrice>;
 }
 
 export interface AiGateway {
@@ -150,10 +165,15 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const breaker = deps.circuitBreaker ?? createCircuitBreaker(DEFAULT_BREAKER);
   const retry = deps.retry ?? DEFAULT_RETRY_POLICY;
 
-  async function generate(
+  async function meterCall(row: Parameters<AiCallStore["record"]>[0]): Promise<void> {
+    if (!deps.meter) return;
+    await deps.meter.record(row);
+  }
+
+  async function generateFromProviders(
     task: AiTask,
     request: GenerateRequest,
-    options: GenerateOptions = {},
+    options: GenerateOptions,
   ): Promise<GenerateResult> {
     const route = routes[task];
     const candidates: Array<{ ref: ModelRef; role: "primary" | "fallback" }> = [
@@ -206,6 +226,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
           model: ref.model,
           usedFallback: role === "fallback",
           failures,
+          cached: false,
         };
       } catch (err) {
         const error = toAiError(err, ref);
@@ -233,6 +254,78 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     throw new AiError("PROVIDER_UNAVAILABLE", `every model for ${task} failed`, {
       attempts: failures,
     });
+  }
+
+  async function generate(
+    task: AiTask,
+    request: GenerateRequest,
+    options: GenerateOptions = {},
+  ): Promise<GenerateResult> {
+    const promptVersion = options.promptVersion ?? "v1";
+    const cacheKey = buildCacheKey({ task, promptVersion, request });
+    const started = now();
+
+    if (deps.cache) {
+      const hit = await deps.cache.get(cacheKey);
+      if (hit) {
+        const result: GenerateResult = { ...hit, cached: true };
+        await meterCall({
+          task,
+          provider: "cache",
+          model: result.model,
+          promptVersion,
+          userId: options.userId,
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          durationMs: now() - started,
+          ok: true,
+          cached: true,
+          cacheKey,
+        });
+        return result;
+      }
+    }
+
+    try {
+      const result = await generateFromProviders(task, request, options);
+      const fresh: GenerateResult = { ...result, cached: false };
+      if (deps.cache) await deps.cache.set(cacheKey, fresh);
+      await meterCall({
+        task,
+        provider: fresh.provider,
+        model: fresh.model,
+        promptVersion,
+        userId: options.userId,
+        inputTokens: fresh.usage?.inputTokens ?? 0,
+        outputTokens: fresh.usage?.outputTokens ?? 0,
+        costUsd: estimateCostUsd(fresh.model, fresh.usage ?? {}, deps.prices),
+        durationMs: now() - started,
+        ok: true,
+        cached: false,
+        cacheKey,
+      });
+      return fresh;
+    } catch (err) {
+      const route = routes[task];
+      const error = toAiError(err, route.primary);
+      await meterCall({
+        task,
+        provider: error.provider ?? route.primary.provider,
+        model: error.model ?? route.primary.model,
+        promptVersion,
+        userId: options.userId,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        durationMs: now() - started,
+        ok: false,
+        errorCode: error.code,
+        cached: false,
+        cacheKey,
+      });
+      throw err;
+    }
   }
 
   async function generateStructured<T>(
