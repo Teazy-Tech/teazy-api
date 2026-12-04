@@ -113,6 +113,12 @@ const layers = {
   },
 };
 
+// Node CLI scripts write to stdio; the pino logger rule applies to the app, not tooling.
+const scriptsAllowConsole = {
+  files: ["scripts/**/*.{js,mjs,cjs}"],
+  rules: { "no-console": "off" },
+};
+
 const noExpressInServices = {
   files: ["src/modules/**/*.service.ts", "src/modules/**/*.repository.ts", "src/core/**/*.ts"],
   rules: {
@@ -139,6 +145,7 @@ export default defineConfig([
       "no-console": "error",
     },
   },
+  scriptsAllowConsole,
   layers,
   noExpressInServices,
 ]);

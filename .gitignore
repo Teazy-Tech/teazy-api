@@ -1,7 +1,9 @@
 node_modules/
-npm-cache/
+**/node_modules/
 dist/
 coverage/
+npm-cache/
+.pnpm-store/
 *.log
 *.tsbuildinfo
 .DS_Store
