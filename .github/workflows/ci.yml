@@ -44,6 +44,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: check
+    # Public placeholders: src/db/client.ts validates the env when imported, but
+    # the tests connect only to their own Testcontainers database.
+    env:
+      DATABASE_URL: postgres://ci:ci@localhost:5432/ci
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_JWKS_URL: https://example.supabase.co/auth/v1/.well-known/jwks.json
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

@@ -59,7 +59,10 @@ const layers = {
           },
           { from: { element: { type: "config" } }, allow: { to: { element: { type: "core" } } } },
           // Module schemas register their paths in the shared OpenAPI registry.
-          { from: { element: { type: "module" } }, allow: { to: { element: { type: "openapi" } } } },
+          {
+            from: { element: { type: "module" } },
+            allow: { to: { element: { type: "openapi" } } },
+          },
 
           // Another module is reachable only through its public index.ts.
           {
