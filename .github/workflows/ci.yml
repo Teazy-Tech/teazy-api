@@ -27,6 +27,17 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: OpenAPI freshness
+        run: pnpm openapi:check
+      - name: OpenAPI breaking changes
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          if git show "origin/${{ github.base_ref }}:openapi/openapi.json" > "$RUNNER_TEMP/base-openapi.json" 2>/dev/null; then
+            pnpm exec redocly diff "$RUNNER_TEMP/base-openapi.json" openapi/openapi.json
+          else
+            echo "No openapi/openapi.json on the base branch yet; skipping diff."
+          fi
 
   integration:
     name: integration tests (Postgres via Testcontainers)

@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { createApp } from "./app.js";
 import { getEnv } from "./config/env.js";
 import { createLogger } from "./core/logger.js";
+import { modulesRouter } from "./modules/index.js";
 
 const env = getEnv();
 const logger = createLogger({
@@ -18,6 +19,8 @@ const sql = postgres(env.DATABASE_URL, {
 const app = createApp({
   logger,
   corsOrigins: env.CORS_ORIGINS,
+  apiRouter: modulesRouter,
+  exposeDocs: env.NODE_ENV !== "production",
   readiness: async () => {
     await sql`select 1`;
     return true;
