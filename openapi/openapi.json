@@ -35,6 +35,79 @@
       }
     },
     "schemas": {
+      "Allowance": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Uses counted in the current period."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Uses allowed per period; `null` = unlimited."
+          },
+          "remaining": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "`limit - used`, never below 0; `null` = unlimited."
+          }
+        },
+        "required": [
+          "used",
+          "limit",
+          "remaining"
+        ]
+      },
+      "AssessmentUsage": {
+        "type": "object",
+        "properties": {
+          "periodStart": {
+            "type": "string",
+            "format": "date",
+            "description": "Start of the assessment period: the calendar month, or for Assessment Pro the 30 days before the subscription's period end."
+          },
+          "resetsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Scripts uploaded for marking in this period."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Free 2, Teazy AI Pro 40, Assessment Pro 1000."
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "packRemaining": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Purchased assessment credits left."
+          }
+        },
+        "required": [
+          "periodStart",
+          "resetsAt",
+          "used",
+          "limit",
+          "remaining",
+          "packRemaining"
+        ],
+        "description": "Writing-assessment uploads, counted per assessment period."
+      },
       "CurriculaResponse": {
         "type": "object",
         "properties": {
@@ -108,6 +181,46 @@
           "error"
         ]
       },
+      "FeatureUsage": {
+        "type": "object",
+        "properties": {
+          "periodStart": {
+            "type": "string",
+            "format": "date",
+            "description": "First day of the current calendar month (UTC)."
+          },
+          "resetsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When these counters reset: start of next month."
+          },
+          "lesson": {
+            "$ref": "#/components/schemas/Allowance"
+          },
+          "quiz": {
+            "$ref": "#/components/schemas/Allowance"
+          },
+          "worksheet": {
+            "$ref": "#/components/schemas/Allowance"
+          },
+          "slides": {
+            "$ref": "#/components/schemas/Allowance"
+          },
+          "video": {
+            "$ref": "#/components/schemas/VideoAllowance"
+          }
+        },
+        "required": [
+          "periodStart",
+          "resetsAt",
+          "lesson",
+          "quiz",
+          "worksheet",
+          "slides",
+          "video"
+        ],
+        "description": "Generation allowances, counted per calendar month."
+      },
       "Profile": {
         "type": "object",
         "properties": {
@@ -173,6 +286,65 @@
             "maxLength": 100
           }
         }
+      },
+      "Usage": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/UsagePlan"
+          },
+          "features": {
+            "$ref": "#/components/schemas/FeatureUsage"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/AssessmentUsage"
+          }
+        },
+        "required": [
+          "plan",
+          "features",
+          "assessment"
+        ]
+      },
+      "UsagePlan": {
+        "type": "string",
+        "enum": [
+          "free",
+          "standard",
+          "pro"
+        ],
+        "description": "Active plan: Free, Teazy AI Pro (`standard`) or Assessment Pro (`pro`). Legacy `pro_monthly` is reported as `pro`."
+      },
+      "UsageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "VideoAllowance": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Allowance"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "credits": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Purchased video credits left, usable beyond the monthly limit."
+              }
+            },
+            "required": [
+              "credits"
+            ]
+          }
+        ]
       }
     },
     "parameters": {}
@@ -283,6 +455,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/usage": {
+      "get": {
+        "operationId": "getUsage",
+        "tags": [
+          "usage"
+        ],
+        "summary": "Get the current user's plan and every monthly allowance.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signed-in user's plan, allowances and what's used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageResponse"
                 }
               }
             }

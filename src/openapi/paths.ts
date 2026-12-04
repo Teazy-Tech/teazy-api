@@ -4,5 +4,6 @@
  */
 import "../modules/curriculum/index.js";
 import "../modules/me/index.js";
+import "../modules/usage/index.js";
 
 export { bearerAuth, errorResponses, ErrorEnvelopeSchema, registry } from "./registry.js";
