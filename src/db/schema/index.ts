@@ -5,4 +5,5 @@ export * from "./billing.js";
 export * from "./workspace.js";
 export * from "./assessments.js";
 export * from "./usage.js";
+export * from "./limits.js";
 export * from "./videos.js";
