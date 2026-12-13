@@ -1,18 +1,7 @@
+import { ASSESSMENT_LIMITS, FEATURE_LIMITS, monthStartIso, planAt } from "./usage.plans.js";
 import type { Usage } from "./usage.schemas.js";
 import type { UsageRepository } from "./usage.repository.js";
 
-type Plan = Usage["plan"];
-
-/** Monthly allowances by plan; `null` is unlimited (legacy `feature_limit` used -1). */
-const FEATURE_LIMITS: Record<
-  Plan,
-  Record<"lesson" | "quiz" | "worksheet" | "slides" | "video", number | null>
-> = {
-  free: { lesson: 10, quiz: 10, worksheet: 2, slides: 2, video: 1 },
-  standard: { lesson: null, quiz: null, worksheet: null, slides: null, video: 20 },
-  pro: { lesson: null, quiz: null, worksheet: null, slides: null, video: 20 },
-};
-const ASSESSMENT_LIMITS: Record<Plan, number> = { free: 2, standard: 40, pro: 1000 };
 const DAY_MS = 86_400_000;
 
 export interface UsageService {
@@ -20,7 +9,6 @@ export interface UsageService {
 }
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
-const monthStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 const nextMonthStart = (now: Date) =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
@@ -45,22 +33,8 @@ export function createUsageService({
   return {
     async getUsage(userId) {
       const at = now();
-      const found = await repository.findSubscription(userId);
-      const current =
-        found?.status === "active" &&
-        (found.currentPeriodEnd === null || found.currentPeriodEnd > at)
-          ? found
-          : undefined;
-      const periodEnd = current?.currentPeriodEnd ?? null;
-      const rawPlan = current?.plan ?? "free";
-      const plan: Plan =
-        rawPlan === "pro" || rawPlan === "pro_monthly"
-          ? "pro"
-          : rawPlan === "standard"
-            ? "standard"
-            : "free";
-
-      const periodStart = isoDate(monthStart(at));
+      const { plan, periodEnd } = planAt(await repository.findSubscription(userId), at);
+      const periodStart = monthStartIso(at);
       const limits = FEATURE_LIMITS[plan];
       const [counts, credits, assessmentPack] = await Promise.all([
         repository.featureCounts(userId, periodStart),
@@ -73,9 +47,11 @@ export function createUsageService({
       const assessmentStart =
         anchoredEnd === null ? periodStart : isoDate(new Date(anchoredEnd.getTime() - 30 * DAY_MS));
       const assessmentResets = anchoredEnd ?? nextMonthStart(at);
+      // Free scripts are counted with the other monthly features (`writing`);
+      // paid plans count them in their own assessment period.
       const assessmentUsed =
         plan === "free"
-          ? ((await repository.featureCounts(userId, assessmentStart)).get("writing") ?? 0)
+          ? used("writing")
           : await repository.assessmentUploads(userId, assessmentStart);
       const assessmentLimit = ASSESSMENT_LIMITS[plan];
 

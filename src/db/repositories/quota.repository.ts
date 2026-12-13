@@ -1,16 +1,19 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 
+/** The kinds `monthly_feature_usage` accepts (its CHECK constraint). */
+export type QuotaKind = "lesson" | "quiz" | "worksheet" | "slides" | "video" | "writing";
+
 export interface QuotaReservation {
   id: string;
   userId: string;
-  kind: string;
+  kind: QuotaKind;
   periodStart: string;
 }
 
 export interface QuotaReserveInput {
   userId: string;
-  kind: string;
+  kind: QuotaKind;
   /** First day of the quota period, `YYYY-MM-DD`. */
   periodStart: string;
   /** Maximum committed + reserved uses for the period. */
@@ -101,7 +104,7 @@ export function createQuotaStore(db: Database): QuotaStore {
           reservation: {
             id: String(row.id),
             userId: String(row.user_id),
-            kind: String(row.kind),
+            kind: String(row.kind) as QuotaKind,
             periodStart: String(row.period_start),
           },
         };

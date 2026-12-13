@@ -208,4 +208,28 @@ describe("API-04 against Postgres", () => {
       expect(res.body.error.code).toBe("RATE_LIMITED");
     }
   });
+
+  it("lets a retry take over an idempotency key left unfinished by a dead request", async () => {
+    const userId = await createUser();
+    const store = createIdempotencyStore(connection.db);
+    const first = await store.begin({ userId, key: "stale-key", requestHash: "h" });
+    expect(first.outcome).toBe("started");
+
+    // Still fresh: another request with the key is told it is in progress.
+    expect((await store.begin({ userId, key: "stale-key", requestHash: "h" })).outcome).toBe(
+      "in_progress",
+    );
+
+    await connection.client`
+      update idempotency_keys set created_at = now() - interval '11 minutes'
+      where user_id = ${userId} and key = 'stale-key'
+    `;
+    expect((await store.begin({ userId, key: "stale-key", requestHash: "h" })).outcome).toBe(
+      "started",
+    );
+    // Taking it over makes it fresh again, so two retries cannot both run.
+    expect((await store.begin({ userId, key: "stale-key", requestHash: "h" })).outcome).toBe(
+      "in_progress",
+    );
+  });
 });

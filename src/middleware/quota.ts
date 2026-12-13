@@ -1,7 +1,7 @@
 import type { Request, RequestHandler, Response } from "express";
 import { AppError } from "../core/errors.js";
 import { asyncHandler } from "../core/http.js";
-import type { QuotaStore } from "../db/repositories/quota.repository.js";
+import type { QuotaKind, QuotaStore } from "../db/repositories/quota.repository.js";
 
 export interface QuotaOptions {
   store: QuotaStore;
@@ -18,9 +18,9 @@ const DEFAULT_TTL_SECONDS = 300;
 /**
  * Reserve-then-commit quota (README §3, §4). The reservation is made before the
  * handler runs; a 2xx/3xx commits it, anything else (including an aborted
- * request) releases it so a failed generation never uses up quota.
+ * client disconnect that never finishes) never counts; see `ttlSeconds`.
  */
-export function quota(kind: string, options: QuotaOptions): RequestHandler {
+export function quota(kind: QuotaKind, options: QuotaOptions): RequestHandler {
   const { store, limit } = options;
   const ttlSeconds = options.ttlSeconds ?? DEFAULT_TTL_SECONDS;
   const now = options.now ?? (() => new Date());
@@ -70,12 +70,11 @@ export function quota(kind: string, options: QuotaOptions): RequestHandler {
       });
     };
 
+    // Settled when the response finishes. If the client disconnects first, the
+    // handler may still be running and may still save its work, so the
+    // reservation is left to expire after `ttlSeconds` rather than released
+    // (releasing would let a generation that completes go uncounted).
     res.once("finish", () => settle(res.statusCode >= 200 && res.statusCode < 400));
-    res.once("close", () => {
-      if (!res.writableEnded) {
-        settle(false);
-      }
-    });
 
     next();
   });
