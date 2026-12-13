@@ -27,5 +27,3 @@ export function createDocumentsModule(options: DocumentsModuleOptions = {}): Rou
     maxUploadBytes: options.maxUploadBytes,
   });
 }
-
-export const documentsRouter = createDocumentsModule();

@@ -1,12 +1,46 @@
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { AppError } from "../../core/errors.js";
+import { asyncHandler, sendData } from "../../core/http.js";
+import type { MeActor, MeService, UpdateMeInput } from "./me.service.js";
 
-// API-05 contract stubs. API-06 replaces these with the real repository-backed
-// service; until then the response format is fixed by `me.schemas.ts`.
-export const getMe: RequestHandler = (_req, _res, next) => {
-  next(new AppError("NOT_IMPLEMENTED"));
-};
+export interface MeController {
+  getMe: RequestHandler;
+  updateMe: RequestHandler;
+}
 
-export const updateMe: RequestHandler = (_req, _res, next) => {
-  next(new AppError("NOT_IMPLEMENTED"));
-};
+/** Thin HTTP layer: read `req.user`, call one service method, send the envelope. */
+export function createMeController(service: MeService): MeController {
+  function actorFrom(req: Request): MeActor | undefined {
+    const user = req.user;
+
+    if (user === undefined) {
+      return undefined;
+    }
+
+    return user.email === undefined ? { userId: user.id } : { userId: user.id, email: user.email };
+  }
+
+  return {
+    getMe: asyncHandler<Request, Response>(async (req, res, next) => {
+      const actor = actorFrom(req);
+
+      if (actor === undefined) {
+        next(new AppError("UNAUTHENTICATED"));
+        return;
+      }
+
+      sendData(res, await service.getProfile(actor));
+    }),
+
+    updateMe: asyncHandler<Request, Response>(async (req, res, next) => {
+      const actor = actorFrom(req);
+
+      if (actor === undefined) {
+        next(new AppError("UNAUTHENTICATED"));
+        return;
+      }
+
+      sendData(res, await service.updateProfile(actor, req.body as UpdateMeInput));
+    }),
+  };
+}

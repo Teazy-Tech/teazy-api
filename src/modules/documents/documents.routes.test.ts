@@ -5,7 +5,7 @@ import { createApp } from "../../app.js";
 import { AppError } from "../../core/errors.js";
 import { err, ok } from "../../core/result.js";
 import { buildOpenApiDocument } from "../../openapi/document.js";
-import { modulesRouter } from "../index.js";
+import { createModulesRouter } from "../index.js";
 import { DocumentTextResponseSchema } from "./documents.schemas.js";
 import type { DocumentsService, ReadyDocument } from "./documents.service.js";
 import { createDocumentsModule } from "./index.js";
@@ -62,7 +62,9 @@ describe("documents contract", () => {
 
 describe("POST /api/v1/documents/ocr", () => {
   it("is registered on the modules router and requires a bearer token", async () => {
-    const res = await request(createApp({ apiRouter: modulesRouter }))
+    // No query runs before authentication rejects the request, so no database is needed.
+    const database = {} as Parameters<typeof createModulesRouter>[0];
+    const res = await request(createApp({ apiRouter: createModulesRouter(database) }))
       .post("/api/v1/documents/ocr")
       .attach("file", JPEG, jpeg);
     expect(res.status).toBe(401);
