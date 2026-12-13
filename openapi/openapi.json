@@ -345,6 +345,65 @@
           "subjects"
         ]
       },
+      "DocumentMimeType": {
+        "type": "string",
+        "enum": [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/heic",
+          "image/heif",
+          "application/pdf"
+        ]
+      },
+      "DocumentText": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready"
+            ],
+            "description": "Only a readable upload is ready; an unreadable one returns UNREADABLE_UPLOAD."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Transcribed text, pages in order, paragraph breaks kept."
+          },
+          "mimeType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DocumentMimeType"
+              },
+              {
+                "description": "The type the file content was read as."
+              }
+            ]
+          },
+          "characters": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "status",
+          "text",
+          "mimeType",
+          "characters"
+        ]
+      },
+      "DocumentTextResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DocumentText"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "properties": {
@@ -591,6 +650,19 @@
           }
         ],
         "description": "Server-sent events on POST /lessons: any number of `delta` events with the next piece of text, then one `done` event with the saved lesson, or one `error` event."
+      },
+      "OcrUploadBody": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Handwritten page(s): JPEG, PNG, WebP, HEIC/HEIF or PDF, up to 10 MB."
+          }
+        },
+        "required": [
+          "file"
+        ]
       },
       "Profile": {
         "type": "object",
@@ -1595,6 +1667,82 @@
           },
           "429": {
             "description": "Too many requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/documents/ocr": {
+      "post": {
+        "operationId": "readDocumentText",
+        "tags": [
+          "documents"
+        ],
+        "summary": "Read the handwriting in an uploaded image or PDF.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/OcrUploadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The upload was read; its text is ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentTextResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file, more than one file, a file over 10 MB or a type that is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UNREADABLE_UPLOAD: the file is empty, damaged or has no readable writing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PROVIDER_UNAVAILABLE: every OCR model failed.",
             "content": {
               "application/json": {
                 "schema": {

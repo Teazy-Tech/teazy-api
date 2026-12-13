@@ -3,6 +3,7 @@
  * side effect. `openapi` may import a module only through its `index.ts`.
  */
 import "../modules/curriculum/index.js";
+import "../modules/documents/index.js";
 import "../modules/lessons/index.js";
 import "../modules/me/index.js";
 import "../modules/quizzes/index.js";
