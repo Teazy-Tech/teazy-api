@@ -195,6 +195,54 @@
           "topic"
         ]
       },
+      "CreateQuizBody": {
+        "type": "object",
+        "properties": {
+          "lessonContent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100000,
+            "description": "The lesson text. Only the first 4,000 characters are used."
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "classLevel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "curriculum": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "language": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "default": "English"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Defaults to \"<subject> quiz\" or \"<topic> quiz\"."
+          }
+        },
+        "required": [
+          "lessonContent",
+          "subject",
+          "classLevel"
+        ]
+      },
       "CurriculaResponse": {
         "type": "object",
         "properties": {
@@ -541,6 +589,256 @@
           "data"
         ]
       },
+      "Quiz": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "curriculum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "classLevel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quiz": {
+            "$ref": "#/components/schemas/QuizContent"
+          },
+          "markingGuide": {
+            "$ref": "#/components/schemas/QuizMarkingGuide"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "curriculum",
+          "subject",
+          "classLevel",
+          "topic",
+          "language",
+          "quiz",
+          "markingGuide",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "QuizContent": {
+        "type": "object",
+        "properties": {
+          "multipleChoice": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "options": {
+                  "type": "object",
+                  "properties": {
+                    "A": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "B": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "C": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "D": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                  ]
+                },
+                "answer": {
+                  "type": "string",
+                  "enum": [
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                  ]
+                }
+              },
+              "required": [
+                "question",
+                "options",
+                "answer"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 30
+          },
+          "shortAnswer": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "answer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "question",
+                "answer"
+              ]
+            },
+            "maxItems": 15
+          }
+        },
+        "required": [
+          "multipleChoice",
+          "shortAnswer"
+        ]
+      },
+      "QuizListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Quiz"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "QuizMarkingGuide": {
+        "type": "object",
+        "properties": {
+          "totalMarks": {
+            "type": "integer"
+          },
+          "multipleChoice": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "answer": {
+                  "type": "string",
+                  "enum": [
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                  ]
+                },
+                "marks": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "number",
+                "answer",
+                "marks"
+              ]
+            }
+          },
+          "shortAnswer": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "modelAnswer": {
+                  "type": "string"
+                },
+                "marks": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "number",
+                "modelAnswer",
+                "marks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "totalMarks",
+          "multipleChoice",
+          "shortAnswer"
+        ],
+        "description": "Answer key built from the quiz: 1 mark per multiple-choice question, 2 per short answer. Short answers are numbered after the multiple-choice ones."
+      },
+      "QuizResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Quiz"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "UpdateLessonBody": {
         "type": "object",
         "properties": {
@@ -563,6 +861,19 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          }
+        }
+      },
+      "UpdateQuizBody": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "quiz": {
+            "$ref": "#/components/schemas/QuizContent"
           }
         }
       },
@@ -1248,6 +1559,326 @@
           },
           "401": {
             "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quizzes": {
+      "post": {
+        "operationId": "createQuiz",
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Generate a quiz (multiple choice and short answer) from a lesson and save it.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuizBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The saved quiz with its marking guide.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "QUOTA_EXCEEDED: no quizzes left this month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "INVALID_OUTPUT: the model's quiz did not match the schema.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PROVIDER_UNAVAILABLE. A failed generation uses no quota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listQuizzes",
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "List your saved quizzes, newest first.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your quizzes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quizzes/{id}": {
+      "get": {
+        "operationId": "getQuiz",
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Get one of your saved quizzes.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The quiz.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateQuiz",
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Rename a quiz or save the teacher's edited questions.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuizBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated quiz.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteQuiz",
+        "tags": [
+          "quizzes"
+        ],
+        "summary": "Delete one of your saved quizzes.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "Invalid id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No quiz with this id belongs to you.",
             "content": {
               "application/json": {
                 "schema": {
