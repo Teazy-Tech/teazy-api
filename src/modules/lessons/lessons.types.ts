@@ -15,7 +15,7 @@ export interface GenerationQuota {
   reserve(userId: string, kind: GenerationKind): Promise<QuotaReservation | null>;
 }
 
-/** Allows every request; the default until a quota store is passed in. */
+/** Allows every request; used when no quota store is passed in. */
 export const unlimitedQuota: GenerationQuota = {
   async reserve() {
     return { commit: async () => undefined, release: async () => undefined };

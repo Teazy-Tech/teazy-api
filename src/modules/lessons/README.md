@@ -58,7 +58,8 @@ interface QuotaReservation {
 The service reserves one `"lesson"` before calling the model, commits after
 the lesson is saved and releases on any failure, so a failed generation uses
 no allowance. `null` from `reserve` returns `429 QUOTA_EXCEEDED`. API-04's
-store implements this interface; until it is wired, `unlimitedQuota` is used.
+store implements this interface; with no `quota` option the module uses
+`unlimitedQuota`.
 The quizzes and resources modules import the same types from this module's
 `index.ts`.
 
