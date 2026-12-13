@@ -102,3 +102,5 @@ registry.registerPath({
     401: errorResponses[401],
   },
 });
+
+export type Usage = z.infer<typeof UsageSchema>;

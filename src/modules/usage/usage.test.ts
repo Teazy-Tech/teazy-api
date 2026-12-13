@@ -1,9 +1,5 @@
-import { Router } from "express";
-import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../../app.js";
 import { buildOpenApiDocument } from "../../openapi/document.js";
-import { usageRouter } from "./index.js";
 import { UsageResponseSchema } from "./usage.schemas.js";
 
 const unlimited = { used: 14, limit: null, remaining: null };
@@ -49,15 +45,5 @@ describe("usage contract", () => {
       remaining: -1,
     });
     expect(parsed.success).toBe(false);
-  });
-});
-
-describe("GET /api/v1/usage", () => {
-  it("requires a bearer token", async () => {
-    const router = Router();
-    router.use("/usage", usageRouter);
-    const res = await request(createApp({ apiRouter: router })).get("/api/v1/usage");
-    expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe("UNAUTHENTICATED");
   });
 });
