@@ -7,3 +7,4 @@ export * from "./assessments.js";
 export * from "./usage.js";
 export * from "./curriculum.js";
 export * from "./videos.js";
+export * from "./lessons.js";

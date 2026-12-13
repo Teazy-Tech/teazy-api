@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { createCurriculumModule } from "./curriculum/index.js";
+import { createLessonsModule } from "./lessons/index.js";
 import { createMeModule } from "./me/index.js";
 import { usageRouter } from "./usage/index.js";
+import { createWorkspaceModule } from "./workspace/index.js";
 
 /**
  * Builds the `/api/v1` router. The database handle is passed in so the same
@@ -11,8 +13,10 @@ export function createModulesRouter(database: Parameters<typeof createMeModule>[
   const router = Router();
 
   router.use("/curricula", createCurriculumModule(database));
+  router.use("/lessons", createLessonsModule(database));
   router.use("/me", createMeModule(database));
   router.use("/usage", usageRouter);
+  router.use("/workspace", createWorkspaceModule(database));
 
   return router;
 }
