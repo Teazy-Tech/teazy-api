@@ -5,7 +5,7 @@ import type { ProviderName, TokenUsage } from "../types.js";
 
 /**
  * One row for one `generate` call. Never includes prompts, student text or
- * model output, so it is safe to persist in `ai_calls` once API-03 lands.
+ * model output, so it is safe to persist in `ai_calls` (`dbCallStore.ts`).
  */
 export interface AiCallRow {
   id: string;
