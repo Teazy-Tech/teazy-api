@@ -3,7 +3,7 @@ import { buildCacheKey } from "./decorators/cache.js";
 import { createCircuitBreaker, type CircuitBreaker } from "./decorators/circuitBreaker.js";
 import { estimateCostUsd, type ModelPrice } from "./decorators/prices.js";
 import { DEFAULT_RETRY_POLICY, withJitteredRetry, type RetryPolicy } from "./decorators/retry.js";
-import type { AiCacheStore, AiCallStore } from "./decorators/stores.js";
+import type { AiCacheStore, AiCallInput, AiCallStore } from "./decorators/stores.js";
 import { AiError, toAiError, type AttemptFailure } from "./errors.js";
 import { AI_ROUTES, type AiRoutes, type AiTask, type TaskRoute } from "./routes.config.js";
 import { parseStructured, retryInstruction, toProviderSchema, type Repair } from "./structured.js";
@@ -94,6 +94,11 @@ export interface AiGatewayDeps {
   cache?: AiCacheStore;
   /** Records one `ai_calls` row per `generate` call. */
   meter?: AiCallStore;
+  /**
+   * Called when the meter cannot write its row. Metering never fails or
+   * changes the caller's request; the error is only reported here.
+   */
+  onMeterError?: (error: unknown, row: AiCallInput) => void;
   /** Override the default model price table. */
   prices?: Record<string, ModelPrice>;
 }
@@ -177,9 +182,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const breaker = deps.circuitBreaker ?? createCircuitBreaker(DEFAULT_BREAKER);
   const retry = deps.retry ?? DEFAULT_RETRY_POLICY;
 
-  async function meterCall(row: Parameters<AiCallStore["record"]>[0]): Promise<void> {
+  async function meterCall(row: AiCallInput): Promise<void> {
     if (!deps.meter) return;
-    await deps.meter.record(row);
+    try {
+      await deps.meter.record(row);
+    } catch (error) {
+      deps.onMeterError?.(error, row);
+    }
   }
 
   async function generateFromProviders(

@@ -184,6 +184,11 @@ routes ──► controller ──► service ──► repository ──► db
 3. **New tables:** `ai_calls`, `idempotency_keys`, `outbox`, `plans`, `assessment_reviews`, `curricula` (seeded), and the pg-boss schema. Every user-owned table keeps RLS enabled with owner policies.
 4. The unified `generations` table is introduced **behind** the `workspace` repository. The API reads the old `saved_*` tables first and moves data later, without the frontend noticing.
 
+### Observability
+
+- **Sentry:** `src/integrations/monitoring/sentry.ts` reports 5xx errors from `errorHandler` with the `requestId` and user id only (no bodies, headers, cookies or query strings). It is started only when `SENTRY_DSN` is set; without it, reporting is a no-op.
+- **AI cost:** every AI gateway call writes one `ai_calls` row. The views `ai_cost_by_feature_daily`, `ai_cost_by_user_daily` and `ai_cost_daily` show cost per feature, user and UTC day; the query for yesterday's cost per feature is in [src/ai/README.md](src/ai/README.md#cost-dashboard-ops-04).
+
 ### Environments
 
 | Environment | API + worker                                                                      | Database                              | Data           |
