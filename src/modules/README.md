@@ -96,6 +96,12 @@ JWKS. Production uses the default `authenticate()`.
 - `GET /quizzes`, `GET/PATCH/DELETE /quizzes/:id`.
 - See [`quizzes/README.md`](quizzes/README.md).
 
+### `resources` (authenticated, AI-12)
+
+- `POST /resources` generates a worksheet, slide deck or rubric as validated JSON.
+- `POST /resources/images`, `GET /resources`, `GET/PATCH/DELETE /resources/:id`.
+- See [`resources/README.md`](resources/README.md).
+
 ## Copying this module
 
 1. Branch `feat/<TASK-ID>-<short-name>`.
