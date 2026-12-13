@@ -5,22 +5,29 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 | File                        | Task   | What it is                                                                                         |
 | --------------------------- | ------ | -------------------------------------------------------------------------------------------------- |
 | `gateway.ts`                | AI-01  | `createAiGateway({ providers })` → `generate(task, request)`; primary, then fallback               |
+| `gateway.ts` `stream`       | AI-10  | `stream(task, request, { onText })`; falls back only before any text is sent                       |
+| `images.ts`                 | AI-10  | `createImageGateway` → `generateImages(task, prompts)`; image routes and data URLs                 |
+| `providers/images.ts`       | AI-10  | Gemini and OpenAI image adapters                                                                   |
+| `quiz.ts`                   | AI-11  | Quiz request from the v1 prompt (first 4,000 characters of the lesson)                             |
+| `resources.ts`              | AI-12  | Worksheet, slides and rubric requests, worksheet format limit, slide image prompts                 |
+| `lessons.ts`                | AI-10  | Classroom and online lesson requests and lesson image prompts from the v1 prompts                  |
 | `routes.config.ts`          | AI-01  | Task → primary and fallback model, output token budget, timeout per attempt                        |
 | `types.ts`                  | AI-01  | Vendor-neutral messages, requests, responses and the `LlmProvider` interface                       |
 | `errors.ts`                 | AI-01  | `AiError` with a typed `code`; `toAiError` maps SDK errors by HTTP status                          |
 | `structured.ts`             | AI-03  | JSON extraction, generic repair (fences, trailing commas), Zod validation, retry message           |
+| `ocr.ts`                    | AI-13  | Handwriting OCR: MIME allowlist, file signature check and base64 encoding together; reply reading  |
 | `providers/`                | AI-01  | `gemini.ts`, `openai.ts` (the only files that import vendor SDKs), `fake.ts` for tests             |
 | `prompts/<task>/vN.md`      | AI-00  | Versioned prompts; `prompts/README.md` is the inventory of legacy prompts and model calls          |
 | `decorators/`               | AI-03  | Circuit breaker and jittered retry for transient provider failures                                 |
 | `decorators/prices.ts`      | AI-02  | Model price table and cost estimate                                                                |
 | `decorators/cache.ts`       | AI-02  | Content-addressed cache key, including the prompt version                                          |
 | `decorators/stores.ts`      | AI-02  | `AiCallStore` and `AiCacheStore`; in-memory implementations for tests                              |
-| `decorators/dbCallStore.ts` | OPS-04 | `AiCallStore` backed by the `ai_calls` table                                                       |
-| `defaultGateway.ts`         | OPS-04 | `createDefaultAiGateway({ env, db })`: providers from the configured keys, metered into `ai_calls` |
 | `repairs/worksheet.ts`      | AI-03  | `normalizeWorksheet`, the task-specific structured-output repair                                   |
 | `evals/cases/`              | AI-00  | 20 to 30 synthetic cases per task for AI-04                                                        |
 | `evals/harness.ts`          | AI-04  | Fixture eval runner, rubric scoring and the CI comparison                                          |
 | `evals/baseline/`           | AI-04  | Committed baseline report; `pnpm eval:ci` fails if the score drops                                 |
+| `decorators/dbCallStore.ts` | OPS-04 | `AiCallStore` backed by the `ai_calls` table                                                       |
+| `defaultGateway.ts`         | OPS-04 | `createDefaultAiGateway({ env, db })`: providers from the configured keys, metered into `ai_calls` |
 
 ## Using the gateway
 

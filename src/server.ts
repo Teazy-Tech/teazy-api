@@ -1,9 +1,9 @@
-import postgres from "postgres";
 import { createApp } from "./app.js";
 import { getEnv } from "./config/env.js";
 import { createLogger } from "./core/logger.js";
+import { createDb } from "./db/client.js";
 import { createSentryReporter } from "./integrations/monitoring/sentry.js";
-import { modulesRouter } from "./modules/index.js";
+import { createModulesRouter } from "./modules/index.js";
 
 const env = getEnv();
 const logger = createLogger({
@@ -11,11 +11,7 @@ const logger = createLogger({
   pretty: env.NODE_ENV === "development",
 });
 
-const sql = postgres(env.DATABASE_URL, {
-  max: 2,
-  connect_timeout: 5,
-  idle_timeout: 20,
-});
+const { client, db } = createDb(env.DATABASE_URL);
 
 const reportError = createSentryReporter({ dsn: env.SENTRY_DSN, environment: env.NODE_ENV });
 
@@ -23,10 +19,10 @@ const app = createApp({
   logger,
   reportError,
   corsOrigins: env.CORS_ORIGINS,
-  apiRouter: modulesRouter,
+  apiRouter: createModulesRouter(db),
   exposeDocs: env.NODE_ENV !== "production",
   readiness: async () => {
-    await sql`select 1`;
+    await client`select 1`;
     return true;
   },
 });
@@ -42,7 +38,7 @@ function shutdown(signal: NodeJS.Signals): void {
     if (error) {
       logger.error({ err: error }, "http server close failed");
     }
-    void sql
+    void client
       .end({ timeout: 5 })
       .catch((closeError: unknown) => logger.error({ err: closeError }, "database close failed"))
       .finally(() => process.exit(error ? 1 : 0));

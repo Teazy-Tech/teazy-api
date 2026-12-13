@@ -12,8 +12,22 @@
     {
       "idx": 1,
       "version": "7",
-      "when": 1797120575485,
-      "tag": "0001_ops04_ai_calls",
+      "when": 1796977529021,
+      "tag": "0001_api06_curricula",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797121306150,
+      "tag": "0002_ai10_lesson_edits",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797178017005,
+      "tag": "0003_ops04_ai_calls",
       "breakpoints": true
     }
   ]
