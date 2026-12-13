@@ -5,6 +5,10 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 | File                   | Task  | What it is                                                                                |
 | ---------------------- | ----- | ----------------------------------------------------------------------------------------- |
 | `gateway.ts`           | AI-01 | `createAiGateway({ providers })` → `generate(task, request)`; primary, then fallback      |
+| `gateway.ts` `stream`  | AI-10 | `stream(task, request, { onText })`; falls back only before any text is sent              |
+| `images.ts`            | AI-10 | `createImageGateway` → `generateImages(task, prompts)`; image routes and data URLs        |
+| `providers/images.ts`  | AI-10 | Gemini and OpenAI image adapters                                                          |
+| `lessons.ts`           | AI-10 | Classroom and online lesson requests and lesson image prompts from the v1 prompts         |
 | `routes.config.ts`     | AI-01 | Task → primary and fallback model, output token budget, timeout per attempt               |
 | `types.ts`             | AI-01 | Vendor-neutral messages, requests, responses and the `LlmProvider` interface              |
 | `errors.ts`            | AI-01 | `AiError` with a typed `code`; `toAiError` maps SDK errors by HTTP status                 |

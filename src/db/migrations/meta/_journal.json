@@ -15,6 +15,13 @@
       "when": 1796977529021,
       "tag": "0001_api06_curricula",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797121306150,
+      "tag": "0002_ai10_lesson_edits",
+      "breakpoints": true
     }
   ]
 }
