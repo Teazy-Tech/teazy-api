@@ -8,6 +8,7 @@ Owner: Goodness. Every AI call in the API goes through `gateway.ts` (README rule
 | `gateway.ts` `stream`  | AI-10 | `stream(task, request, { onText })`; falls back only before any text is sent              |
 | `images.ts`            | AI-10 | `createImageGateway` → `generateImages(task, prompts)`; image routes and data URLs        |
 | `providers/images.ts`  | AI-10 | Gemini and OpenAI image adapters                                                          |
+| `quiz.ts`              | AI-11 | Quiz request from the v1 prompt (first 4,000 characters of the lesson)                    |
 | `resources.ts`         | AI-12 | Worksheet, slides and rubric requests, worksheet format limit, slide image prompts        |
 | `lessons.ts`           | AI-10 | Classroom and online lesson requests and lesson image prompts from the v1 prompts         |
 | `routes.config.ts`     | AI-01 | Task → primary and fallback model, output token budget, timeout per attempt               |

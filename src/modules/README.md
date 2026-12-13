@@ -90,6 +90,12 @@ JWKS. Production uses the default `authenticate()`.
 - Takes an injectable `GenerationQuota` (reserve, then commit or release).
 - See [`lessons/README.md`](lessons/README.md).
 
+### `quizzes` (authenticated, AI-11)
+
+- `POST /quizzes` generates multiple-choice and short-answer questions with a marking guide.
+- `GET /quizzes`, `GET/PATCH/DELETE /quizzes/:id`.
+- See [`quizzes/README.md`](quizzes/README.md).
+
 ### `resources` (authenticated, AI-12)
 
 - `POST /resources` generates a worksheet, slide deck or rubric as validated JSON.
