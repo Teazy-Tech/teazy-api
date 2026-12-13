@@ -10,7 +10,7 @@ import { createMeRepository } from "../../src/modules/me/me.repository.js";
 const migrationsFolder = fileURLToPath(new URL("../../src/db/migrations", import.meta.url));
 
 // The 26 public tables pulled from the staging Supabase project (API-03), plus
-// ai_calls (OPS-04).
+// ai_calls (OPS-04) and the three request-safety tables (API-04).
 const STAGING_TABLES = [
   "ai_calls",
   "app_settings",
@@ -24,6 +24,7 @@ const STAGING_TABLES = [
   "edge_rate_limits",
   "entitlements",
   "feature_flags",
+  "idempotency_keys",
   "lesson_edits",
   "monthly_assessment_usage",
   "monthly_feature_usage",
@@ -31,6 +32,8 @@ const STAGING_TABLES = [
   "profiles",
   "promo_codes",
   "promo_redemptions",
+  "quota_reservations",
+  "rate_limit_buckets",
   "saved_assessments",
   "saved_lessons",
   "saved_marking_schemes",

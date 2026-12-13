@@ -49,6 +49,10 @@ function appFor(userId: string, router: Router) {
   return createApp({ apiRouter: limited });
 }
 
+/** Sends every request with a bearer token; the test verifier accepts any. */
+const signedIn = (app: ReturnType<typeof createApp>) =>
+  request.agent(app).set("Authorization", "Bearer test-token");
+
 async function waitFor<T>(check: () => Promise<T | undefined>, timeoutMs = 5_000): Promise<T> {
   const startedAt = Date.now();
 
@@ -83,7 +87,7 @@ describe("API-04 against Postgres", () => {
 
     const app = appFor(userId, router);
     const responses = await Promise.all(
-      Array.from({ length: 20 }, () => request(app).post("/api/v1/quota")),
+      Array.from({ length: 20 }, () => signedIn(app).post("/api/v1/quota")),
     );
     expect(responses.filter((res) => res.status === 200)).toHaveLength(5);
     const rejected = responses.filter((res) => res.status === 429);
@@ -114,7 +118,7 @@ describe("API-04 against Postgres", () => {
     });
 
     const app = appFor(userId, router);
-    const failed = await request(app).post("/api/v1/fail");
+    const failed = await signedIn(app).post("/api/v1/fail");
     expect(failed.status).toBe(500);
 
     await waitFor(async () => {
@@ -125,7 +129,7 @@ describe("API-04 against Postgres", () => {
     });
     await expect(usageCount(userId)).resolves.toBe(0);
 
-    const retried = await request(app).post("/api/v1/ok");
+    const retried = await signedIn(app).post("/api/v1/ok");
     expect(retried.status).toBe(200);
 
     await expect(
@@ -148,7 +152,7 @@ describe("API-04 against Postgres", () => {
     });
 
     const app = appFor(userId, router);
-    const first = await request(app)
+    const first = await signedIn(app)
       .post("/api/v1/idempotent")
       .set("Idempotency-Key", "key-1")
       .send({ topic: "fractions" });
@@ -162,7 +166,7 @@ describe("API-04 against Postgres", () => {
       return rows[0]?.status === "completed" ? true : undefined;
     });
 
-    const replay = await request(app)
+    const replay = await signedIn(app)
       .post("/api/v1/idempotent")
       .set("Idempotency-Key", "key-1")
       .send({ topic: "fractions" });
@@ -171,7 +175,7 @@ describe("API-04 against Postgres", () => {
     expect(replay.headers["idempotent-replayed"]).toBe("true");
     expect(calls).toBe(1);
 
-    const conflict = await request(app)
+    const conflict = await signedIn(app)
       .post("/api/v1/idempotent")
       .set("Idempotency-Key", "key-1")
       .send({ topic: "algebra" });
@@ -194,7 +198,7 @@ describe("API-04 against Postgres", () => {
 
     const app = appFor(userId, router);
     const responses = await Promise.all(
-      Array.from({ length: 10 }, () => request(app).get("/api/v1/limit")),
+      Array.from({ length: 10 }, () => signedIn(app).get("/api/v1/limit")),
     );
 
     expect(responses.filter((res) => res.status === 200)).toHaveLength(3);
