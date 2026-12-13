@@ -211,7 +211,14 @@ describe("API-10 workspace isolation against Postgres", () => {
 
     expect(res.status).toBe(200);
     const items = res.body.data as WorkspaceItemDto[];
-    expect(items.map((item) => item.id)).toEqual([ids.aScheme, ids.aQuiz, ids.aLesson]);
+    // "Fractions" is in the title of all five of user A's items; user B's are never returned.
+    expect(items.map((item) => item.id)).toEqual([
+      ids.aScheme,
+      ids.aResource,
+      ids.aAssessment,
+      ids.aQuiz,
+      ids.aLesson,
+    ]);
   });
 
   it("pages the mixed list with an opaque cursor without duplicates", async () => {
