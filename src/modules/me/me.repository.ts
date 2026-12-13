@@ -3,7 +3,7 @@ import type { Database } from "../../db/client.js";
 import { profiles, userRoles } from "../../db/schema/index.js";
 
 export type Profile = typeof profiles.$inferSelect;
-export type ProfilePatch = Partial<Pick<Profile, "displayName" | "fullName" | "country" | "phone">>;
+export type ProfilePatch = Partial<Pick<Profile, "displayName">>;
 
 /**
  * Reference repository (README §6, API-03). Queries only: no HTTP, no business
@@ -18,7 +18,7 @@ export function createMeRepository(db: Database) {
       });
     },
 
-    findRoles(userId: string) {
+    async findRoles(userId: string) {
       return db
         .select({ role: userRoles.role })
         .from(userRoles)

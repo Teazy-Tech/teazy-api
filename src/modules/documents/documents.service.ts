@@ -1,0 +1,130 @@
+import { getEnv } from "../../config/env.js";
+import { AppError } from "../../core/errors.js";
+import { err, ok, type Result } from "../../core/result.js";
+import { createAiGateway, type AiGateway } from "../../ai/gateway.js";
+import {
+  buildOcrRequest,
+  OCR_PROMPT_VERSION,
+  ocrMediaPart,
+  readOcrText,
+  type OcrMediaFailure,
+  type OcrMimeType,
+} from "../../ai/ocr.js";
+import { createProviders } from "../../ai/providers/index.js";
+
+export interface UploadedDocument {
+  bytes: Uint8Array;
+  /** The type the client declared. Checked against the allowlist and the bytes. */
+  mimeType: string;
+}
+
+/**
+ * A document whose text was read. Only `readDocument` builds one, and only
+ * from readable text, so an unreadable upload can never be "ready".
+ */
+export interface ReadyDocument {
+  status: "ready";
+  text: string;
+  mimeType: OcrMimeType;
+  characters: number;
+}
+
+export interface ReadOptions {
+  signal?: AbortSignal;
+}
+
+export interface DocumentsService {
+  readDocument(
+    userId: string,
+    upload: UploadedDocument,
+    options?: ReadOptions,
+  ): Promise<Result<ReadyDocument>>;
+}
+
+export interface DocumentsServiceDeps {
+  gateway: Pick<AiGateway, "generate">;
+}
+
+const UNSUPPORTED_TYPE_MESSAGE = "Upload a JPEG, PNG, WebP, HEIC or PDF file.";
+
+const UNREADABLE_MESSAGES: Record<Exclude<OcrMediaFailure, "UNSUPPORTED_TYPE">, string> = {
+  EMPTY_FILE: "The uploaded file is empty.",
+  UNRECOGNISED_CONTENT: "The uploaded file is damaged or is not the image or PDF it claims to be.",
+};
+
+const NO_WRITING_MESSAGE =
+  "We couldn't read any writing in this upload. Try a clearer, well-lit photo or scan.";
+
+export function createDocumentsService({ gateway }: DocumentsServiceDeps): DocumentsService {
+  return {
+    async readDocument(userId, upload, options = {}) {
+      const media = ocrMediaPart(upload.bytes, upload.mimeType);
+      if (!media.ok) {
+        if (media.reason === "UNSUPPORTED_TYPE") {
+          return err(
+            new AppError("VALIDATION_FAILED", {
+              message: UNSUPPORTED_TYPE_MESSAGE,
+              details: { fields: { file: [UNSUPPORTED_TYPE_MESSAGE] } },
+            }),
+          );
+        }
+        return err(
+          new AppError("UNREADABLE_UPLOAD", {
+            message: UNREADABLE_MESSAGES[media.reason],
+            details: { reason: media.reason },
+          }),
+        );
+      }
+
+      let reply: string;
+      try {
+        const result = await gateway.generate("ocr-handwriting", buildOcrRequest(media.part), {
+          promptVersion: OCR_PROMPT_VERSION,
+          userId,
+          signal: options.signal,
+        });
+        reply = result.text;
+      } catch (cause) {
+        return err(new AppError("PROVIDER_UNAVAILABLE", { cause }));
+      }
+
+      const read = readOcrText(reply);
+      if (!read.readable) {
+        return err(
+          new AppError("UNREADABLE_UPLOAD", {
+            message: NO_WRITING_MESSAGE,
+            details: { reason: "NO_READABLE_TEXT" },
+          }),
+        );
+      }
+
+      return ok({
+        status: "ready",
+        text: read.text,
+        mimeType: media.mimeType,
+        characters: read.text.length,
+      });
+    },
+  };
+}
+
+/**
+ * The service used by the app: the AI gateway is built from `config/env.ts`
+ * on the first request, so importing the module needs no keys.
+ */
+export function createDefaultDocumentsService(): DocumentsService {
+  let service: DocumentsService | undefined;
+  return {
+    readDocument(userId, upload, options) {
+      service ??= createDocumentsService({
+        gateway: createAiGateway({
+          providers: createProviders({
+            geminiApiKey: getEnv().GEMINI_API_KEY,
+            openaiApiKey: getEnv().OPENAI_API_KEY,
+          }),
+        }),
+      });
+      return service.readDocument(userId, upload, options);
+    },
+  };
+}

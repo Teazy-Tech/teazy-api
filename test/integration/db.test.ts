@@ -9,8 +9,10 @@ import { createMeRepository } from "../../src/modules/me/me.repository.js";
 
 const migrationsFolder = fileURLToPath(new URL("../../src/db/migrations", import.meta.url));
 
-// The 26 public tables pulled from the staging Supabase project (API-03).
+// The 26 public tables pulled from the staging Supabase project (API-03), plus
+// ai_calls (OPS-04).
 const STAGING_TABLES = [
+  "ai_calls",
   "app_settings",
   "assessment_batch_items",
   "assessment_batches",
@@ -18,9 +20,11 @@ const STAGING_TABLES = [
   "assessment_folders",
   "cached_lessons",
   "cached_quizzes",
+  "curricula",
   "edge_rate_limits",
   "entitlements",
   "feature_flags",
+  "lesson_edits",
   "monthly_assessment_usage",
   "monthly_feature_usage",
   "payments",
