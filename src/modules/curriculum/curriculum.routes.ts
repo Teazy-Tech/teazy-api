@@ -1,6 +1,15 @@
 import { Router } from "express";
-import { listCurricula } from "./curriculum.controller.js";
+import type { CurriculumController } from "./curriculum.controller.js";
 
-export const curriculumRouter = Router();
+export interface CurriculumRouterOptions {
+  controller: CurriculumController;
+}
 
-curriculumRouter.get("/", listCurricula);
+export function createCurriculumRouter(options: CurriculumRouterOptions): Router {
+  const { controller } = options;
+  const router = Router();
+
+  router.get("/", controller.list);
+
+  return router;
+}

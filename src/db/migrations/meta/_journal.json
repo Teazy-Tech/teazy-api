@@ -8,6 +8,13 @@
       "when": 1795682932832,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796977529021,
+      "tag": "0001_api06_curricula",
+      "breakpoints": true
     }
   ]
 }

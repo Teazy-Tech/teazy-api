@@ -18,6 +18,7 @@ const STAGING_TABLES = [
   "assessment_folders",
   "cached_lessons",
   "cached_quizzes",
+  "curricula",
   "edge_rate_limits",
   "entitlements",
   "feature_flags",
