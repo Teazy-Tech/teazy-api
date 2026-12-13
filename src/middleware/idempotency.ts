@@ -111,8 +111,10 @@ export function idempotency(options: IdempotencyOptions): RequestHandler {
       }
     };
 
+    // Settled when the response finishes. If the client disconnects first, the
+    // handler may still be running and may still save its work, so the key stays
+    // "in progress" (a retry gets a 409) until it is taken over as stale.
     res.once("finish", settle);
-    res.once("close", settle);
 
     next();
   });

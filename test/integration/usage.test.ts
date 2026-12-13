@@ -16,7 +16,7 @@ import {
   videoCredits,
 } from "../../src/db/schema/index.js";
 import { authenticate } from "../../src/middleware/authenticate.js";
-import { createUsageModule } from "../../src/modules/usage/index.js";
+import { createPlanQuota, createUsageModule } from "../../src/modules/usage/index.js";
 
 const migrationsFolder = fileURLToPath(new URL("../../src/db/migrations", import.meta.url));
 const NOW = new Date("2026-12-10T12:00:00Z");
@@ -161,5 +161,61 @@ describe("GET /usage against Postgres", () => {
     const res = await request(createApp({ apiRouter: router })).get("/api/v1/usage");
 
     expect(res.status).toBe(401);
+  });
+
+  describe("the generation allowance", () => {
+    const quota = () => createPlanQuota(connection.db, () => NOW);
+    const useOnce = async (userId: string, kind: "lesson" | "worksheet" = "lesson") => {
+      const reservation = await quota().reserve(userId, kind);
+      await reservation?.commit();
+      return reservation;
+    };
+
+    it("stops a Free teacher at the limit, and GET /usage shows what was used", async () => {
+      const userId = await createUser();
+      for (let n = 0; n < 10; n += 1) expect(await useOnce(userId)).not.toBeNull();
+
+      expect(await quota().reserve(userId, "lesson")).toBeNull();
+      const res = await getUsage(userId);
+      expect(res.body.data.features.lesson).toEqual({ used: 10, limit: 10, remaining: 0 });
+    });
+
+    it("never lets parallel requests go past the limit", async () => {
+      const userId = await createUser();
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => quota().reserve(userId, "worksheet")),
+      );
+      expect(results.filter((r) => r !== null)).toHaveLength(2);
+    });
+
+    it("gives a failed generation its allowance back", async () => {
+      const userId = await createUser();
+      await useOnce(userId, "worksheet");
+      const held = await quota().reserve(userId, "worksheet");
+      expect(await quota().reserve(userId, "worksheet")).toBeNull();
+      await held?.release();
+      expect(await quota().reserve(userId, "worksheet")).not.toBeNull();
+    });
+
+    it("keeps each teacher's allowance separate", async () => {
+      const userA = await createUser();
+      const userB = await createUser();
+      await useOnce(userA, "worksheet");
+      await useOnce(userA, "worksheet");
+      expect(await quota().reserve(userA, "worksheet")).toBeNull();
+      expect(await quota().reserve(userB, "worksheet")).not.toBeNull();
+    });
+
+    it("does not limit or count Teazy AI Pro", async () => {
+      const userId = await createUser();
+      await connection.db.insert(subscriptions).values({
+        userId,
+        status: "active",
+        plan: "standard",
+        currentPeriodEnd: new Date("2099-01-01T00:00:00Z"),
+      });
+      for (let n = 0; n < 12; n += 1) expect(await useOnce(userId)).not.toBeNull();
+      expect((await getUsage(userId)).body.data.features.lesson.used).toBe(0);
+    });
   });
 });

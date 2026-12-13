@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import { idempotencyKeys } from "../schema/index.js";
 
@@ -32,6 +32,9 @@ export interface IdempotencyStore {
   abandon(id: string): Promise<void>;
 }
 
+/** An unfinished key older than this belongs to a request that died; a retry takes it over. */
+const STALE_AFTER_SECONDS = 600;
+
 export function createIdempotencyStore(db: Database): IdempotencyStore {
   return {
     async begin({ userId, key, requestHash }) {
@@ -61,6 +64,25 @@ export function createIdempotencyStore(db: Database): IdempotencyStore {
 
       if (existing.status === "completed" && existing.statusCode !== null) {
         return { outcome: "replay", statusCode: existing.statusCode, body: existing.responseBody };
+      }
+
+      // A crashed request or a failed `complete` would otherwise block this key forever.
+      const [takenOver] = await db
+        .update(idempotencyKeys)
+        .set({ createdAt: new Date() })
+        .where(
+          and(
+            eq(idempotencyKeys.id, existing.id),
+            eq(idempotencyKeys.status, "in_progress"),
+            lt(
+              idempotencyKeys.createdAt,
+              sql`now() - ${STALE_AFTER_SECONDS} * interval '1 second'`,
+            ),
+          ),
+        )
+        .returning({ id: idempotencyKeys.id });
+      if (takenOver !== undefined) {
+        return { outcome: "started", id: takenOver.id };
       }
 
       return { outcome: "in_progress" };

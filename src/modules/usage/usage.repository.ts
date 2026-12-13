@@ -8,6 +8,14 @@ import {
   videoCredits,
 } from "../../db/schema/index.js";
 
+// The reserve/commit/release store behind the monthly generation allowance (API-04).
+// Re-exported so this module reaches the database only through its repository.
+export {
+  createQuotaStore,
+  type QuotaReservation,
+  type QuotaStore,
+} from "../../db/repositories/quota.repository.js";
+
 export type Subscription = typeof subscriptions.$inferSelect;
 export type FeatureKind = "lesson" | "quiz" | "worksheet" | "slides" | "video" | "writing";
 
