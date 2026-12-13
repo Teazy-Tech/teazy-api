@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { createApp } from "./app.js";
 import { getEnv } from "./config/env.js";
 import { createLogger } from "./core/logger.js";
+import { createSentryReporter } from "./integrations/monitoring/sentry.js";
 import { modulesRouter } from "./modules/index.js";
 
 const env = getEnv();
@@ -16,8 +17,11 @@ const sql = postgres(env.DATABASE_URL, {
   idle_timeout: 20,
 });
 
+const reportError = createSentryReporter({ dsn: env.SENTRY_DSN, environment: env.NODE_ENV });
+
 const app = createApp({
   logger,
+  reportError,
   corsOrigins: env.CORS_ORIGINS,
   apiRouter: modulesRouter,
   exposeDocs: env.NODE_ENV !== "production",
