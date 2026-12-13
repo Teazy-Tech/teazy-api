@@ -2,6 +2,7 @@ import { Router } from "express";
 import { createCurriculumModule } from "./curriculum/index.js";
 import { createLessonsModule } from "./lessons/index.js";
 import { createMeModule } from "./me/index.js";
+import { createQuizzesModule } from "./quizzes/index.js";
 import { usageRouter } from "./usage/index.js";
 
 /**
@@ -14,6 +15,7 @@ export function createModulesRouter(database: Parameters<typeof createMeModule>[
   router.use("/curricula", createCurriculumModule(database));
   router.use("/lessons", createLessonsModule(database));
   router.use("/me", createMeModule(database));
+  router.use("/quizzes", createQuizzesModule(database));
   router.use("/usage", usageRouter);
 
   return router;
