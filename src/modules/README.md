@@ -83,6 +83,13 @@ JWKS. Production uses the default `authenticate()`.
   normalised (`SSS 2` → `SS 2`) so each curriculum has a single canonical list.
 - Read-only: no writes are exposed.
 
+### `lessons` (authenticated, AI-10)
+
+- `POST /lessons` streams the lesson as server-sent events, then saves it.
+- `GET/PATCH/DELETE /lessons/:id` and `POST /lessons/:id/images`.
+- Takes an injectable `GenerationQuota` (reserve, then commit or release).
+- See [`lessons/README.md`](lessons/README.md).
+
 ## Copying this module
 
 1. Branch `feat/<TASK-ID>-<short-name>`.
