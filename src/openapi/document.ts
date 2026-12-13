@@ -19,6 +19,7 @@ export function buildOpenApiDocument() {
     tags: [
       { name: "me", description: "The signed-in user's profile." },
       { name: "curriculum", description: "Curricula and their class lists." },
+      { name: "workspace", description: "The signed-in user's saved work, mixed and paginated." },
     ],
   });
 }
