@@ -1,9 +1,18 @@
 import { Router } from "express";
 import { curriculumRouter } from "./curriculum/index.js";
+import { createJobsModule } from "./jobs/index.js";
 import { meRouter } from "./me/index.js";
 
-/** Every module router, mounted under `/api/v1` by `app.ts`. One line per module. */
-export const modulesRouter = Router();
+/**
+ * Builds the `/api/v1` router. The database handle is passed in so the same
+ * modules can run against staging, local Docker or Testcontainers.
+ */
+export function createModulesRouter(database: Parameters<typeof createJobsModule>[0]): Router {
+  const router = Router();
 
-modulesRouter.use("/curricula", curriculumRouter);
-modulesRouter.use("/me", meRouter);
+  router.use("/curricula", curriculumRouter);
+  router.use("/jobs", createJobsModule(database));
+  router.use("/me", meRouter);
+
+  return router;
+}
