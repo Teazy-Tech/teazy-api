@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createAssessmentsModule } from "./assessments/index.js";
 import { createCurriculumModule } from "./curriculum/index.js";
 import { createDocumentsModule } from "./documents/index.js";
 import { createLessonsModule } from "./lessons/index.js";
@@ -18,6 +19,7 @@ export function createModulesRouter(database: Parameters<typeof createMeModule>[
   // shown by GET /usage, so the two can't disagree.
   const quota = createPlanQuota(database);
 
+  router.use("/assessments", createAssessmentsModule());
   router.use("/curricula", createCurriculumModule(database));
   router.use("/documents", createDocumentsModule());
   router.use("/lessons", createLessonsModule(database, { quota }));

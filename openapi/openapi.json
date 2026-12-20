@@ -70,6 +70,700 @@
           "remaining"
         ]
       },
+      "Assessment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "studentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "classLevel": {
+            "type": "string"
+          },
+          "curriculum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assessmentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "markingStyle": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "standard",
+              "lenient"
+            ]
+          },
+          "language": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssessmentState"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentPage"
+            }
+          },
+          "pageOrder": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "inOrder": {
+                "type": "boolean"
+              },
+              "suggestedOrder": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Page ids in the suggested order, when one can be suggested."
+              }
+            },
+            "required": [
+              "inOrder",
+              "suggestedOrder"
+            ],
+            "description": "The page-order check, once every page is read."
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentFlag"
+            }
+          },
+          "marking": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentMarking"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentMarkReview"
+            },
+            "description": "Every mark change, oldest first."
+          },
+          "humanMarks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "examiner": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "agreement": {
+                "$ref": "#/components/schemas/AssessmentAgreement"
+              }
+            },
+            "required": [
+              "examiner",
+              "agreement"
+            ]
+          },
+          "reviewedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "releasedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "studentName",
+          "subject",
+          "classLevel",
+          "curriculum",
+          "assessmentType",
+          "markingStyle",
+          "language",
+          "state",
+          "pages",
+          "pageOrder",
+          "flags",
+          "marking",
+          "reviews",
+          "humanMarks",
+          "reviewedAt",
+          "releasedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "AssessmentAgreement": {
+        "type": "object",
+        "properties": {
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questionId": {
+                  "type": "string"
+                },
+                "ai": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "human": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "max": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "difference": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "AI minus human."
+                }
+              },
+              "required": [
+                "questionId",
+                "ai",
+                "human",
+                "max",
+                "difference"
+              ]
+            }
+          },
+          "aiTotal": {
+            "type": "number"
+          },
+          "humanTotal": {
+            "type": "number"
+          },
+          "totalDifference": {
+            "type": "number"
+          },
+          "exactQuestions": {
+            "type": "integer"
+          },
+          "comparedQuestions": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "questions",
+          "aiTotal",
+          "humanTotal",
+          "totalDifference",
+          "exactQuestions",
+          "comparedQuestions"
+        ]
+      },
+      "AssessmentFlag": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "unclear_handwriting",
+              "unclear_symbol",
+              "diagram",
+              "code_indentation",
+              "uncertain_criterion",
+              "scheme_interpretation",
+              "alternative_method",
+              "carried_forward_error",
+              "photo_quality",
+              "reading_disagreement",
+              "page_order",
+              "total_mismatch",
+              "allocation_mismatch",
+              "low_confidence"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "reading",
+              "page_order",
+              "photo",
+              "marking"
+            ]
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Page position, or null for the whole script."
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As on the script, e.g. \"2b\", or null."
+          },
+          "excerpt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the teacher should check it, in plain words."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "page",
+          "question",
+          "excerpt",
+          "reason"
+        ]
+      },
+      "AssessmentHumanMarksBody": {
+        "type": "object",
+        "properties": {
+          "examiner": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Who marked it, e.g. a name or role."
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "perQuestion": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50
+                },
+                "awarded": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                }
+              },
+              "required": [
+                "questionId",
+                "awarded"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "total",
+          "perQuestion"
+        ]
+      },
+      "AssessmentListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentSummary"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "AssessmentMarking": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Recomputed on the server from the question marks."
+          },
+          "maxTotal": {
+            "type": "number"
+          },
+          "percentage": {
+            "type": "number"
+          },
+          "grade": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "manualReviewRecommended": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "perQuestion": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentQuestionMark"
+            }
+          },
+          "strengths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "improvements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "teacherComment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "maxTotal",
+          "percentage",
+          "grade",
+          "confidence",
+          "manualReviewRecommended",
+          "summary",
+          "perQuestion",
+          "strengths",
+          "improvements",
+          "teacherComment"
+        ]
+      },
+      "AssessmentMarkReview": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string"
+          },
+          "reviewerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "oldAwarded": {
+            "type": "number"
+          },
+          "newAwarded": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "reviewerId",
+          "changedAt",
+          "oldAwarded",
+          "newAwarded",
+          "reason"
+        ]
+      },
+      "AssessmentPage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current order, from 1."
+          },
+          "uploadPosition": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order the page was uploaded in; never changes."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "read",
+              "unreadable"
+            ],
+            "description": "An unreadable page can be retried with a new photo or removed."
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The teacher-confirmed text if any, else the first reading; null until read."
+          },
+          "unreadableReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "EMPTY_FILE",
+              "UNRECOGNISED_CONTENT",
+              "NO_READABLE_TEXT",
+              null
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "uploadPosition",
+          "status",
+          "mimeType",
+          "text",
+          "unreadableReason",
+          "width",
+          "height"
+        ]
+      },
+      "AssessmentPageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AssessmentPage"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "AssessmentPageUploadBody": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "One script page: JPEG, PNG, WebP, HEIC/HEIF or a one-page PDF, up to 10 MB."
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "AssessmentQuestionMark": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "description": "Normalised id, e.g. \"1a\"."
+          },
+          "number": {
+            "type": "string",
+            "description": "As the marker wrote it."
+          },
+          "awarded": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "studentAnswer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "questionId",
+          "number",
+          "awarded",
+          "max",
+          "studentAnswer",
+          "feedback"
+        ]
+      },
+      "AssessmentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Assessment"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "AssessmentState": {
+        "type": "string",
+        "enum": [
+          "uploaded",
+          "ocr_pending",
+          "ocr_failed",
+          "ocr_done",
+          "teacher_checked",
+          "marking",
+          "marked",
+          "reviewed",
+          "released"
+        ]
+      },
+      "AssessmentSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "studentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "classLevel": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssessmentState"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxTotal": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "flagCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "studentName",
+          "subject",
+          "classLevel",
+          "state",
+          "createdAt",
+          "updatedAt",
+          "total",
+          "maxTotal",
+          "flagCount"
+        ]
+      },
       "AssessmentUsage": {
         "type": "object",
         "properties": {
@@ -111,6 +805,140 @@
           "packRemaining"
         ],
         "description": "Writing-assessment uploads, counted per assessment period."
+      },
+      "ConfirmAssessmentBody": {
+        "type": "object",
+        "properties": {
+          "pageOrder": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "description": "Every page id, in the order to mark them. Send the suggested order to apply it."
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pageId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50000
+                }
+              },
+              "required": [
+                "pageId",
+                "text"
+              ]
+            },
+            "maxItems": 50,
+            "description": "Teacher-corrected text for pages the reading got wrong."
+          }
+        },
+        "required": [
+          "pageOrder"
+        ]
+      },
+      "CreateAssessmentBody": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "classLevel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "curriculum": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "subjectProfile": {
+            "type": "string",
+            "enum": [
+              "math",
+              "sciences",
+              "english",
+              "literature",
+              "geography",
+              "history",
+              "languages",
+              "religious",
+              "general"
+            ],
+            "description": "Which subject guidance the marker gets. Defaults to general."
+          },
+          "assessmentType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "markingStyle": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "standard",
+              "lenient"
+            ],
+            "default": "standard"
+          },
+          "language": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "default": "English"
+          },
+          "studentName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Defaults to \"<subject> script\"."
+          },
+          "folderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "questionPaper": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000
+          },
+          "markingScheme": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000,
+            "description": "Authoritative when given."
+          },
+          "schemeAllocations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000
+            },
+            "description": "Question id → maximum mark, e.g. {\"1a\": 4}. Overrides the marker's maximums."
+          }
+        },
+        "required": [
+          "subject",
+          "classLevel"
+        ]
       },
       "CreateLessonBody": {
         "type": "object",
@@ -1212,6 +2040,44 @@
           "slides"
         ]
       },
+      "UpdateAssessmentMarksBody": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50
+                },
+                "awarded": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "questionId",
+                "awarded",
+                "reason"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "changes"
+        ]
+      },
       "UpdateLessonBody": {
         "type": "object",
         "properties": {
@@ -1646,38 +2512,6 @@
     "parameters": {}
   },
   "paths": {
-    "/curricula": {
-      "get": {
-        "operationId": "listCurricula",
-        "tags": [
-          "curriculum"
-        ],
-        "summary": "List curricula, each with its single class list.",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "All curricula.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CurriculaResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/documents/ocr": {
       "post": {
         "operationId": "readDocumentText",
@@ -1743,6 +2577,1015 @@
           },
           "503": {
             "description": "PROVIDER_UNAVAILABLE: every OCR model failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "createAssessment",
+        "summary": "Start marking one student's script: subject, class, question paper and scheme.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAssessmentBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new script, in state uploaded with no pages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listAssessments",
+        "summary": "List your scripts, newest first.",
+        "responses": {
+          "200": {
+            "description": "Your scripts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}": {
+      "get": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "getAssessment",
+        "summary": "Get one script with its pages, flags, marks, mark changes and examiner comparison.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "deleteAssessment",
+        "summary": "Delete a script and everything recorded about it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/pages": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "addAssessmentPage",
+        "summary": "Upload the next page. It is read twice; an unreadable page is kept as unreadable.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentPageUploadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The page, read or unreadable. New flags appear on the script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file, over 10 MB, or a type that is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: pages can only be added before the teacher confirms the script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PROVIDER_UNAVAILABLE: every OCR model failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/pages/{pageId}": {
+      "put": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "replaceAssessmentPage",
+        "summary": "Retry one page with a new photo. The other pages are kept.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "pageId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentPageUploadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The page after the new reading.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file, over 10 MB, or a type that is not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page on your script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: pages can only be replaced before the teacher confirms the script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PROVIDER_UNAVAILABLE: every OCR model failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "removeAssessmentPage",
+        "summary": "Remove one page. Later pages move up.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "pageId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page on your script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: pages can only be removed before the teacher confirms the script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/confirm": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "confirmAssessment",
+        "summary": "Teacher confirms the page order and any corrected text, so marking can start.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmAssessmentBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The script, now teacher_checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: every page must be read, and pageOrder must list each page once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/mark": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "markAssessment",
+        "summary": "Mark the confirmed script. Marks are checked and flagged before the teacher sees them.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The script, now marked, with provisional marks and flags.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: only a teacher_checked script can be marked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "QUOTA_EXCEEDED: no assessments left this month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PROVIDER_UNAVAILABLE: no model could mark it, or its reply never matched the schema. A failed marking uses no quota and the script goes back to teacher_checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/marks": {
+      "patch": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "updateAssessmentMarks",
+        "summary": "Change marks. Each change needs a reason and is logged with who, when, old and new.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAssessmentMarksBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The script with the new marks and total.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown question, mark out of range or no reason.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: marks can be changed only when marked or reviewed, never after release.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/approve": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "approveAssessment",
+        "summary": "Teacher approves the marks, edited or not.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The script, now reviewed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: only a marked script can be approved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/release": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "releaseAssessment",
+        "summary": "Release the reviewed marks. Never possible without a teacher review.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The script, now released.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: only a reviewed script can be released.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/human-marks": {
+      "put": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "setAssessmentHumanMarks",
+        "summary": "Save an examiner's reference marks and compare them with the AI's.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentHumanMarksBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The script with the examiner comparison.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assessment with this id belongs to you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: the script must be marked first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/curricula": {
+      "get": {
+        "operationId": "listCurricula",
+        "tags": [
+          "curriculum"
+        ],
+        "summary": "List curricula, each with its single class list.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "All curricula.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurriculaResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
             "content": {
               "application/json": {
                 "schema": {
