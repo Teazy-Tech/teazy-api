@@ -16,7 +16,8 @@ export const OcrUploadBodySchema = registry.register(
     file: z.string().openapi({
       type: "string",
       format: "binary",
-      description: "Handwritten page(s): JPEG, PNG, WebP, HEIC/HEIF or PDF, up to 10 MB.",
+      description:
+        "Handwritten page(s): JPEG, PNG, WebP, HEIC/HEIF or PDF, up to 10 MB and 20 PDF pages. Send one script page per request so a failed page can be retried or removed on its own.",
     }),
   }),
 );
@@ -30,6 +31,13 @@ export const DocumentTextSchema = registry.register(
     text: z.string().min(1).describe("Transcribed text, pages in order, paragraph breaks kept."),
     mimeType: DocumentMimeTypeSchema.describe("The type the file content was read as."),
     characters: z.int().min(1),
+    pageCount: z
+      .int()
+      .min(1)
+      .nullable()
+      .describe(
+        "1 for an image. For a PDF, its page count, or null when the file does not show it.",
+      ),
   }),
 );
 
@@ -59,7 +67,8 @@ registry.registerPath({
       content: { "application/json": { schema: DocumentTextResponseSchema } },
     },
     400: {
-      description: "No file, more than one file, a file over 10 MB or a type that is not allowed.",
+      description:
+        "No file, more than one file, a file over 10 MB, a PDF over 20 pages or a type that is not allowed.",
       content: errorContent,
     },
     401: errorResponses[401],
