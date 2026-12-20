@@ -501,6 +501,14 @@ Still open from setup: protect `main`, real CODEOWNERS handles, Projects board (
 
 If the team falls behind, scope moves out in this order: videos (AI-17), admin (API-16 / WEB-19), simplifier (AI-16). The cut-over depends on none of them.
 
+### Exam-marking follow-ups (technical admin's report, 16 Dec 2026)
+
+Eight follow-ups from the technical admin's exam-marking status report are split by owner in the `teazy-web` README (§8, `MARK-01` to `MARK-08`). The ones in this repo:
+
+- **Goodness, in the AI-14 contract PR** (Oba reviews it once): `flags[]` with page, question, excerpt, reason and source (MARK-02); a `pageOrder` suggestion and a way to apply an order (MARK-03); an optional `photoQuality` stored with each page (MARK-04); `humanMarks` and a comparison report (MARK-06).
+- **Goodness:** the two-reader cost measurement (MARK-07), the real-script evaluation run (MARK-08), and a check of the Lovable Cloud deployment (MARK-01).
+- **Toye:** the audit of student records on staging data (MARK-05) and the migration for `human_marks` (MARK-06). Each finding becomes a user-A/user-B test in QA-02.
+
 ### Critical path and hand-offs
 
 `OPS-01 → API-01 → API-03/02 → API-05 + API-06 → every feature module`
