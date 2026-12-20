@@ -12,6 +12,8 @@ export interface QuizzesRouterOptions {
   controller: QuizzesController;
   /** Injected in tests; defaults to Supabase JWKS verification. */
   authenticate?: RequestHandler;
+  /** Rate limit and idempotency (API-04), run after `authenticate` on routes that call a model. */
+  guards?: RequestHandler[];
 }
 
 /** Per-route chain from README §4: authenticate → validate → controller. */
@@ -19,9 +21,10 @@ export function createQuizzesRouter(options: QuizzesRouterOptions): Router {
   const auth = options.authenticate ?? authenticate();
   const { controller } = options;
   const router = Router();
+  const guards = options.guards ?? [];
   const params = validate({ params: QuizIdParamsSchema });
 
-  router.post("/", auth, validate({ body: CreateQuizBodySchema }), controller.create);
+  router.post("/", auth, ...guards, validate({ body: CreateQuizBodySchema }), controller.create);
   router.get("/", auth, controller.list);
   router.get("/:id", auth, params, controller.get);
   router.patch(
