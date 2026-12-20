@@ -3565,38 +3565,6 @@
         }
       }
     },
-    "/curricula": {
-      "get": {
-        "operationId": "listCurricula",
-        "tags": [
-          "curriculum"
-        ],
-        "summary": "List curricula, each with its single class list.",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "All curricula.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CurriculaResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/lessons": {
       "post": {
         "operationId": "createLesson",
@@ -3939,6 +3907,38 @@
           },
           "503": {
             "description": "PROVIDER_UNAVAILABLE: no diagram could be made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/curricula": {
+      "get": {
+        "operationId": "listCurricula",
+        "tags": [
+          "curriculum"
+        ],
+        "summary": "List curricula, each with its single class list.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "All curricula.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurriculaResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
             "content": {
               "application/json": {
                 "schema": {

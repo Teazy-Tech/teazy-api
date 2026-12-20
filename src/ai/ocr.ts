@@ -127,6 +127,35 @@ export function buildOcrRequest(part: Extract<ContentPart, { type: "inline" }>):
   };
 }
 
+/** The second reader's prompt version (prompts/ocr-second-reading/v1.md). */
+export const SECOND_READING_PROMPT_VERSION = "v1";
+
+export const SECOND_READING_SYSTEM_PROMPT = [
+  "You are checking a handwritten exam page by transcribing it independently.",
+  "Rules:",
+  "- Copy exactly what the student wrote, line by line, keeping each line break",
+  "- Keep the student's indentation and spacing at the start of every line, especially in code",
+  "- Do NOT correct spelling, grammar, working, code or answers, even when they are wrong",
+  "- Keep question numbers and labels as written, for example 1a or Q3(ii)",
+  "- If a word or symbol is unclear, write your best guess — do NOT skip it",
+  "- Do NOT add any commentary, headers, or formatting",
+  `- If the page is not readable at all, respond with: ${UNREADABLE_MARKER}`,
+].join("\n");
+
+const SECOND_READING_USER_PROMPT = "Transcribe this exam page exactly as written:";
+
+/** The second reader's request: its own prompt, the same checked document part. */
+export function buildSecondReadingRequest(
+  part: Extract<ContentPart, { type: "inline" }>,
+): GenerateRequest {
+  return {
+    messages: [
+      { role: "system", content: SECOND_READING_SYSTEM_PROMPT },
+      { role: "user", content: [{ type: "text", text: SECOND_READING_USER_PROMPT }, part] },
+    ],
+  };
+}
+
 export type OcrText = { readable: true; text: string } | { readable: false };
 
 /**

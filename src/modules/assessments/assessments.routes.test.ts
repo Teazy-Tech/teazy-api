@@ -1,10 +1,12 @@
 import { type RequestHandler } from "express";
 import { Router } from "express";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.js";
 import { buildOpenApiDocument } from "../../openapi/document.js";
 import { createModulesRouter } from "../index.js";
+import { AppError } from "../../core/errors.js";
+import type { AssessmentsService } from "./assessments.service.js";
 import { createAssessmentsModule } from "./index.js";
 
 const ID = "6f1c2f9e-7d3b-4f2e-9a43-0c7e7a8b1d10";
@@ -16,9 +18,34 @@ const asUser: RequestHandler = (req, _res, next) => {
   next();
 };
 
-function app() {
+function fakeService() {
+  const done = vi.fn(async () => ({}) as never);
+  return {
+    create: vi.fn(async () => ({}) as never),
+    list: vi.fn(async () => []),
+    get: done,
+    remove: vi.fn(async () => undefined),
+    addPage: vi.fn(async (..._args: [string, string, { mimeType: string }]) => ({}) as never),
+    replacePage: done,
+    removePage: vi.fn(async () => undefined),
+    confirm: done,
+    mark: done,
+    updateMarks: vi.fn(async () => ({}) as never),
+    approve: done,
+    release: vi.fn(async () => ({}) as never),
+    setHumanMarks: done,
+  };
+}
+
+function app(service: ReturnType<typeof fakeService>) {
   const apiRouter = Router();
-  apiRouter.use("/assessments", createAssessmentsModule({ authenticate: asUser }));
+  apiRouter.use(
+    "/assessments",
+    createAssessmentsModule({} as never, {
+      authenticate: asUser,
+      service: service as unknown as AssessmentsService,
+    }),
+  );
   return createApp({ apiRouter });
 }
 
@@ -63,44 +90,48 @@ describe("assessments routes", () => {
     expect(res.status).toBe(401);
   });
 
-  it.each([
-    ["post", "/api/v1/assessments", { subject: "Maths", classLevel: "JSS 2" }],
-    ["get", "/api/v1/assessments", undefined],
-    ["get", `/api/v1/assessments/${ID}`, undefined],
-    ["post", `/api/v1/assessments/${ID}/confirm`, { pageOrder: [PAGE] }],
-    ["post", `/api/v1/assessments/${ID}/mark`, undefined],
-    [
-      "patch",
-      `/api/v1/assessments/${ID}/marks`,
-      { changes: [{ questionId: "1a", awarded: 2, reason: "Method marks" }] },
-    ],
-    ["post", `/api/v1/assessments/${ID}/release`, undefined],
-  ] as const)("%s %s answers 501 for now", async (method, path, body) => {
-    const call = request(app())[method](path);
-    const res = await (body === undefined ? call : call.send(body));
-    expect(res.status).toBe(501);
-    expect(res.body.error.code).toBe("NOT_IMPLEMENTED");
-  });
-
-  it("accepts a page upload as multipart and answers 501", async () => {
-    const res = await request(app())
+  it("passes the signed-in user, the id and the uploaded page to the service", async () => {
+    const service = fakeService();
+    const res = await request(app(service))
       .post(`/api/v1/assessments/${ID}/pages`)
       .attach("file", JPEG, { filename: "p1.jpg", contentType: "image/jpeg" });
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(201);
+    const [userId, id, file] = service.addPage.mock.calls[0]!;
+    expect([userId, id, file.mimeType]).toEqual(["user-a", ID, "image/jpeg"]);
+  });
+
+  it("answers 204 for deletes", async () => {
+    const service = fakeService();
+    expect((await request(app(service)).delete(`/api/v1/assessments/${ID}`)).status).toBe(204);
+    expect(
+      (await request(app(service)).delete(`/api/v1/assessments/${ID}/pages/${PAGE}`)).status,
+    ).toBe(204);
   });
 
   it("validates bodies before the controller", async () => {
-    const noReason = await request(app())
+    const service = fakeService();
+    const noReason = await request(app(service))
       .patch(`/api/v1/assessments/${ID}/marks`)
       .send({ changes: [{ questionId: "1a", awarded: 2 }] });
     expect(noReason.status).toBe(400);
 
-    const quarterMark = await request(app())
+    const quarterMark = await request(app(service))
       .patch(`/api/v1/assessments/${ID}/marks`)
       .send({ changes: [{ questionId: "1a", awarded: 2.25, reason: "x" }] });
     expect(quarterMark.status).toBe(400);
 
-    const badId = await request(app()).get("/api/v1/assessments/not-a-uuid");
+    const badId = await request(app(service)).get("/api/v1/assessments/not-a-uuid");
     expect(badId.status).toBe(400);
+    expect(service.updateMarks).not.toHaveBeenCalled();
+  });
+
+  it("turns a service CONFLICT into 409", async () => {
+    const service = fakeService();
+    service.release.mockRejectedValueOnce(
+      new AppError("CONFLICT", { details: { state: "marked" } }),
+    );
+    const res = await request(app(service)).post(`/api/v1/assessments/${ID}/release`);
+    expect(res.status).toBe(409);
+    expect(res.body.error.details).toEqual({ state: "marked" });
   });
 });

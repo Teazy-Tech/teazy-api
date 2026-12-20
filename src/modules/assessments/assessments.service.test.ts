@@ -1,0 +1,246 @@
+import { describe, expect, it, vi } from "vitest";
+import { AppError } from "../../core/errors.js";
+import { err, ok } from "../../core/result.js";
+import { createFakeAssessmentsRepository } from "./assessments.fakeRepository.js";
+import { createAssessmentsService, pageEvents, type MarkingQuota } from "./assessments.service.js";
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const upload = (text: string) => ({
+  bytes: new TextEncoder().encode(text),
+  mimeType: "image/jpeg",
+});
+
+const markerReply = {
+  overallScore: 9,
+  maxScore: 10,
+  percentage: 90,
+  grade: "A",
+  confidence: 88,
+  manualReviewRecommended: false,
+  summary: "Synthetic summary.",
+  perQuestion: [
+    { number: "Q1", awarded: 3, max: 4, feedback: "Good method." },
+    { number: "Q2", awarded: 5, max: 6, feedback: "One slip." },
+  ],
+  strengths: ["Clear working"],
+  improvements: ["Check units"],
+  teacherComment: "Well done.",
+};
+
+function setup(
+  options: { reply?: unknown; secondReading?: string | null; quota?: MarkingQuota } = {},
+) {
+  const fake = createFakeAssessmentsRepository();
+  // The fake "OCR" reads the bytes as text; "UNREADABLE" stands for a page it can't read.
+  const readDocument = vi.fn(async (_userId: string, file: { bytes: Uint8Array }) => {
+    const text = new TextDecoder().decode(file.bytes);
+    if (text === "UNREADABLE") {
+      return err(new AppError("UNREADABLE_UPLOAD", { details: { reason: "NO_READABLE_TEXT" } }));
+    }
+    return ok({
+      status: "ready" as const,
+      text,
+      mimeType: "image/jpeg" as const,
+      characters: text.length,
+      pageCount: 1,
+    });
+  });
+  const readSecondReading = vi.fn(async (_userId: string, file: { bytes: Uint8Array }) =>
+    options.secondReading === undefined
+      ? new TextDecoder().decode(file.bytes)
+      : options.secondReading,
+  );
+  const generateStructured = vi.fn(async () => {
+    if (options.reply instanceof Error) throw options.reply;
+    return { data: options.reply ?? markerReply } as never;
+  });
+  const service = createAssessmentsService({
+    repository: fake.repository,
+    documents: { readDocument } as never,
+    secondReader: { readSecondReading },
+    gateway: { generateStructured } as never,
+    quota: options.quota,
+  });
+  return { service, fake, generateStructured, readDocument };
+}
+
+const base = {
+  subject: "Mathematics",
+  classLevel: "JSS 2",
+  markingStyle: "standard" as const,
+  language: "English",
+};
+
+async function readyToMark(s: ReturnType<typeof setup>) {
+  const created = await s.service.create("teacher-a", {
+    ...base,
+    schemeAllocations: { "1": 4, "2": 6 },
+  });
+  const p1 = await s.service.addPage("teacher-a", created.id, upload("Page 1\n1. x = 4"));
+  const p2 = await s.service.addPage("teacher-a", created.id, upload("Page 2\n2. y = 7"));
+  await s.service.confirm("teacher-a", created.id, { pageOrder: [p1.id, p2.id] });
+  return created.id;
+}
+
+describe("pageEvents", () => {
+  it("moves a new script through reading to ocr_done", () => {
+    expect(pageEvents("uploaded", [{ status: "read" }]).map((c) => c.to)).toEqual([
+      "ocr_pending",
+      "ocr_done",
+    ]);
+  });
+
+  it("sends a script with an unreadable page to ocr_failed, and back when it is fixed", () => {
+    expect(pageEvents("ocr_done", [{ status: "read" }, { status: "unreadable" }]).at(-1)?.to).toBe(
+      "ocr_failed",
+    );
+    expect(pageEvents("ocr_failed", [{ status: "read" }]).at(-1)?.to).toBe("ocr_done");
+  });
+});
+
+describe("assessments service", () => {
+  it("reads pages twice, keeps an unreadable page, and lets it be replaced", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    await s.service.addPage("teacher-a", created.id, upload("1. answer"));
+    const bad = await s.service.addPage("teacher-a", created.id, upload("UNREADABLE"));
+
+    expect(bad).toMatchObject({ status: "unreadable", unreadableReason: "NO_READABLE_TEXT" });
+    expect((await s.service.get("teacher-a", created.id)).state).toBe("ocr_failed");
+
+    const fixed = await s.service.replacePage("teacher-a", created.id, bad.id, upload("2. answer"));
+    expect(fixed).toMatchObject({ id: bad.id, status: "read", position: 2 });
+    expect((await s.service.get("teacher-a", created.id)).state).toBe("ocr_done");
+  });
+
+  it("flags a page the second reader read differently", async () => {
+    const s = setup({ secondReading: "1. something else" });
+    const created = await s.service.create("teacher-a", base);
+    await s.service.addPage("teacher-a", created.id, upload("1. answer"));
+    const view = await s.service.get("teacher-a", created.id);
+    expect(view.flags.map((f) => f.kind)).toContain("reading_disagreement");
+  });
+
+  it("suggests a page order and applies the teacher's order on confirm", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    const a = await s.service.addPage("teacher-a", created.id, upload("Page 2\n2. b"));
+    const b = await s.service.addPage("teacher-a", created.id, upload("Page 1\n1. a"));
+    const before = await s.service.get("teacher-a", created.id);
+    expect(before.pageOrder).toEqual({ inOrder: false, suggestedOrder: [b.id, a.id] });
+
+    const confirmed = await s.service.confirm("teacher-a", created.id, {
+      pageOrder: [b.id, a.id],
+      corrections: [{ pageId: a.id, text: "Page 2\n2. b (corrected)" }],
+    });
+    expect(confirmed.state).toBe("teacher_checked");
+    expect(confirmed.pages.map((p) => p.id)).toEqual([b.id, a.id]);
+    expect(confirmed.pages[1]?.text).toBe("Page 2\n2. b (corrected)");
+    expect(confirmed.flags.filter((f) => f.kind === "page_order")).toEqual([]);
+  });
+
+  it("refuses to confirm with pages missing from the order", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    const a = await s.service.addPage("teacher-a", created.id, upload("1. a"));
+    await s.service.addPage("teacher-a", created.id, upload("2. b"));
+    await expect(
+      s.service.confirm("teacher-a", created.id, { pageOrder: [a.id] }),
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  it("marks a confirmed script with checked totals and the scheme's allocations", async () => {
+    const s = setup();
+    const id = await readyToMark(s);
+    const marked = await s.service.mark("teacher-a", id);
+
+    expect(marked.state).toBe("marked");
+    expect(marked.marking).toMatchObject({ total: 8, maxTotal: 10, grade: "A" });
+    expect(marked.flags.map((f) => f.kind)).toContain("total_mismatch");
+    const prompt = JSON.stringify((s.generateStructured.mock.calls[0] as unknown[])[2]);
+    expect(prompt).toContain("--- Page 1 ---");
+  });
+
+  it("uses no quota and goes back to teacher_checked when marking fails", async () => {
+    const release = vi.fn(async () => undefined);
+    const commit = vi.fn(async () => undefined);
+    const s = setup({
+      reply: new Error("down"),
+      quota: { reserve: async () => ({ commit, release }) },
+    });
+    const id = await readyToMark(s);
+    await expect(s.service.mark("teacher-a", id)).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+    expect(release).toHaveBeenCalledOnce();
+    expect(commit).not.toHaveBeenCalled();
+    expect((await s.service.get("teacher-a", id)).state).toBe("teacher_checked");
+  });
+
+  it("refuses marking with no allowance left", async () => {
+    const s = setup({ quota: { reserve: async () => null } });
+    const id = await readyToMark(s);
+    await expect(s.service.mark("teacher-a", id)).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+    expect((await s.service.get("teacher-a", id)).state).toBe("teacher_checked");
+  });
+
+  it("logs each mark change, recomputes the total, and releases only after review", async () => {
+    const s = setup();
+    const id = await readyToMark(s);
+    await s.service.mark("teacher-a", id);
+
+    await expect(s.service.release("teacher-a", id)).rejects.toMatchObject({ code: "CONFLICT" });
+
+    const changed = await s.service.updateMarks("teacher-a", id, [
+      { questionId: "Q2", awarded: 6, reason: "Full marks: units were given" },
+    ]);
+    expect(changed.marking?.total).toBe(9);
+    expect(changed.reviews).toEqual([
+      expect.objectContaining({
+        questionId: "2",
+        oldAwarded: 5,
+        newAwarded: 6,
+        reviewerId: "teacher-a",
+      }),
+    ]);
+
+    expect((await s.service.approve("teacher-a", id)).state).toBe("reviewed");
+    const released = await s.service.release("teacher-a", id);
+    expect(released.state).toBe("released");
+    await expect(
+      s.service.updateMarks("teacher-a", id, [{ questionId: "1", awarded: 1, reason: "Appeal" }]),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("compares the AI's marks with an examiner's", async () => {
+    const s = setup();
+    const id = await readyToMark(s);
+    await s.service.mark("teacher-a", id);
+    const view = await s.service.setHumanMarks("teacher-a", id, {
+      examiner: "Head of maths",
+      total: 7,
+      perQuestion: [
+        { questionId: "Q1", awarded: 3 },
+        { questionId: "Q2", awarded: 4 },
+      ],
+    });
+    expect(view.humanMarks?.agreement).toMatchObject({
+      aiTotal: 8,
+      humanTotal: 7,
+      totalDifference: 1,
+      exactQuestions: 1,
+    });
+  });
+
+  it("never shows one teacher's script to another", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    await expect(s.service.get("teacher-b", created.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(
+      s.service.addPage("teacher-b", created.id, { bytes: JPEG, mimeType: "image/jpeg" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await s.service.list("teacher-b")).toEqual([]);
+  });
+});
