@@ -102,7 +102,7 @@ describe("quizzes service", () => {
       "quiz",
       expect.anything(),
       expect.objectContaining({ messages: expect.any(Array) }),
-      expect.objectContaining({ promptVersion: "v1", userId: "user-a" }),
+      expect.objectContaining({ promptVersion: "v2", userId: "user-a" }),
     );
     expect(quiz).toMatchObject({
       title: "The water cycle quiz",
@@ -114,6 +114,37 @@ describe("quizzes service", () => {
     expect(repository.rows.get(quiz.id)?.userId).toBe("user-a");
     expect(quota.reserve).toHaveBeenCalledWith("user-a", "quiz");
     expect(reservation.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the teacher's question counts and keeps at most that many", async () => {
+    const { service, gateway } = setup();
+
+    const quiz = await service.generate("user-a", {
+      ...body,
+      multipleChoiceCount: 1,
+      shortAnswerCount: 0,
+    });
+
+    const request = gateway.generateStructured.mock.calls[0] as unknown as [
+      string,
+      unknown,
+      { messages: { content: string }[] },
+    ];
+    expect(request[2].messages[0]?.content).toContain("Exactly 1 multiple choice + 0 short answer");
+    expect(quiz.quiz.multipleChoice).toHaveLength(1);
+    expect(quiz.quiz.shortAnswer).toHaveLength(0);
+    expect(quiz.markingGuide.totalMarks).toBe(1);
+  });
+
+  it("defaults to 8 multiple choice and 2 short answer", async () => {
+    const { service, gateway } = setup();
+    await service.generate("user-a", body);
+    const request = gateway.generateStructured.mock.calls[0] as unknown as [
+      string,
+      unknown,
+      { messages: { content: string }[] },
+    ];
+    expect(request[2].messages[0]?.content).toContain("Exactly 8 multiple choice + 2 short answer");
   });
 
   it("refuses with QUOTA_EXCEEDED before calling the model", async () => {

@@ -5,6 +5,8 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 
 export const MULTIPLE_CHOICE_MARKS = 1;
 export const SHORT_ANSWER_MARKS = 2;
+export const MAX_MULTIPLE_CHOICE_QUESTIONS = 30;
+export const MAX_SHORT_ANSWER_QUESTIONS = 15;
 
 export const QuizContentSchema = registry.register(
   "QuizContent",
@@ -18,8 +20,10 @@ export const QuizContentSchema = registry.register(
         }),
       )
       .min(1)
-      .max(30),
-    shortAnswer: z.array(z.object({ question: text(1000), answer: text(2000) })).max(15),
+      .max(MAX_MULTIPLE_CHOICE_QUESTIONS),
+    shortAnswer: z
+      .array(z.object({ question: text(1000), answer: text(2000) }))
+      .max(MAX_SHORT_ANSWER_QUESTIONS),
   }),
 );
 export type QuizContent = z.infer<typeof QuizContentSchema>;
@@ -58,6 +62,20 @@ export const CreateQuizBodySchema = registry.register(
     topic: text(300).optional(),
     language: text(50).default("English"),
     title: text(200).optional().describe('Defaults to "<subject> quiz" or "<topic> quiz".'),
+    multipleChoiceCount: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MULTIPLE_CHOICE_QUESTIONS)
+      .default(8)
+      .describe("How many multiple-choice questions to generate. Defaults to 8."),
+    shortAnswerCount: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_SHORT_ANSWER_QUESTIONS)
+      .default(2)
+      .describe("How many short-answer questions to generate. Defaults to 2."),
   }),
 );
 
