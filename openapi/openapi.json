@@ -170,6 +170,35 @@
               }
             ]
           },
+          "markingError": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "PROVIDER_UNAVAILABLE",
+                  "INTERNAL"
+                ],
+                "description": "PROVIDER_UNAVAILABLE: every model failed. INTERNAL: anything else."
+              },
+              "message": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "at"
+            ],
+            "description": "Set when the last marking failed; the script is back in teacher_checked and uses no quota."
+          },
           "reviews": {
             "type": "array",
             "items": {
@@ -236,6 +265,7 @@
           "pageOrder",
           "flags",
           "marking",
+          "markingError",
           "reviews",
           "humanMarks",
           "reviewedAt",
@@ -430,6 +460,32 @@
           "perQuestion"
         ]
       },
+      "AssessmentListQuery": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentState"
+              },
+              {
+                "description": "Only scripts in this state."
+              }
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque cursor from `meta.nextCursor`."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          }
+        }
+      },
       "AssessmentListResponse": {
         "type": "object",
         "properties": {
@@ -438,10 +494,25 @@
             "items": {
               "$ref": "#/components/schemas/AssessmentSummary"
             }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "nextCursor"
+            ]
           }
         },
         "required": [
-          "data"
+          "data",
+          "meta"
         ]
       },
       "AssessmentMarking": {
@@ -588,6 +659,43 @@
               null
             ]
           },
+          "readError": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "PROVIDER_UNAVAILABLE",
+                  "INTERNAL"
+                ],
+                "description": "PROVIDER_UNAVAILABLE: every model failed. INTERNAL: anything else."
+              },
+              "message": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "at"
+            ],
+            "description": "Set when the reading failed (the page stays pending). Retry with PUT, or remove the page."
+          },
+          "sourcePage": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Page number inside the uploaded PDF, or null for a photo."
+          },
           "width": {
             "type": [
               "integer",
@@ -609,6 +717,8 @@
           "mimeType",
           "text",
           "unreadableReason",
+          "readError",
+          "sourcePage",
           "width",
           "height"
         ]
@@ -624,13 +734,27 @@
           "data"
         ]
       },
+      "AssessmentPagesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentPage"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "AssessmentPageUploadBody": {
         "type": "object",
         "properties": {
           "file": {
             "type": "string",
             "format": "binary",
-            "description": "One script page: JPEG, PNG, WebP, HEIC/HEIF or a one-page PDF, up to 10 MB."
+            "description": "A photo of one page (JPEG, PNG, WebP, HEIC/HEIF), or a PDF of up to 20 pages, which is split into one page per PDF page. Up to 10 MB. PUT takes a photo or a one-page PDF."
           }
         },
         "required": [
@@ -2676,14 +2800,64 @@
           }
         ],
         "operationId": "listAssessments",
-        "summary": "List your scripts, newest first.",
+        "summary": "List your scripts, newest first, a page at a time.",
+        "parameters": [
+          {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/AssessmentState"
+                },
+                {
+                  "description": "Only scripts in this state."
+                }
+              ]
+            },
+            "required": false,
+            "description": "Only scripts in this state.",
+            "name": "state",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Opaque cursor from `meta.nextCursor`."
+            },
+            "required": false,
+            "description": "Opaque cursor from `meta.nextCursor`.",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Your scripts.",
+            "description": "Your scripts. Pass `meta.nextCursor` as `cursor` for the next page.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AssessmentListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid state, cursor or limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -2837,7 +3011,7 @@
           }
         ],
         "operationId": "addAssessmentPage",
-        "summary": "Upload the next page. It is read twice; an unreadable page is kept as unreadable.",
+        "summary": "Upload the next page, or a PDF that becomes one page per PDF page. Each page is read twice after the response.",
         "parameters": [
           {
             "schema": {
@@ -2860,18 +3034,18 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "The page, read or unreadable. New flags appear on the script.",
+          "202": {
+            "description": "The new pages, in state pending, in upload order. Poll GET /assessments/{id} until each is read or unreadable; new flags appear on the script.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssessmentPageResponse"
+                  "$ref": "#/components/schemas/AssessmentPagesResponse"
                 }
               }
             }
           },
           "400": {
-            "description": "No file, over 10 MB, or a type that is not allowed.",
+            "description": "No file, over 10 MB, a type that is not allowed, or a PDF over 20 pages.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2902,16 +3076,6 @@
           },
           "409": {
             "description": "CONFLICT: pages can only be added before the teacher confirms the script.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "PROVIDER_UNAVAILABLE: every OCR model failed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2966,8 +3130,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "The page after the new reading.",
+          "202": {
+            "description": "The page, back in state pending. Poll GET /assessments/{id} for the reading.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2977,7 +3141,7 @@
             }
           },
           "400": {
-            "description": "No file, over 10 MB, or a type that is not allowed.",
+            "description": "No file, over 10 MB, a type that is not allowed, or a PDF of more than one page.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3008,16 +3172,6 @@
           },
           "409": {
             "description": "CONFLICT: pages can only be replaced before the teacher confirms the script.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "PROVIDER_UNAVAILABLE: every OCR model failed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3095,6 +3249,113 @@
           },
           "409": {
             "description": "CONFLICT: pages can only be removed before the teacher confirms the script.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assessments/{id}/pages/{pageId}/image": {
+      "get": {
+        "tags": [
+          "assessments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "getAssessmentPageImage",
+        "summary": "The page as uploaded, to show beside its reading. A PDF page comes back as a one-page PDF.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "pageId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page file, with its own Content-Type. Cache it privately; it never changes.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/heic": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/heif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page on your script.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3204,7 +3465,7 @@
           }
         ],
         "operationId": "markAssessment",
-        "summary": "Mark the confirmed script. Marks are checked and flagged before the teacher sees them.",
+        "summary": "Start marking the confirmed script. Marks are checked and flagged before the teacher sees them.",
         "parameters": [
           {
             "schema": {
@@ -3217,8 +3478,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "The script, now marked, with provisional marks and flags.",
+          "202": {
+            "description": "The script, now in state marking. Poll GET /assessments/{id} until it is marked. If no model could mark it, it goes back to teacher_checked with markingError set and no quota used.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3259,16 +3520,6 @@
           },
           "429": {
             "description": "QUOTA_EXCEEDED: no assessments left this month.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "PROVIDER_UNAVAILABLE: no model could mark it, or its reply never matched the schema. A failed marking uses no quota and the script goes back to teacher_checked.",
             "content": {
               "application/json": {
                 "schema": {

@@ -9,6 +9,7 @@ export interface AssessmentsController {
   remove: RequestHandler;
   addPage: RequestHandler;
   replacePage: RequestHandler;
+  pageImage: RequestHandler;
   removePage: RequestHandler;
   confirm: RequestHandler;
   mark: RequestHandler;
@@ -30,6 +31,7 @@ export function createAssessmentsController(): AssessmentsController {
     remove: notImplemented,
     addPage: notImplemented,
     replacePage: notImplemented,
+    pageImage: notImplemented,
     removePage: notImplemented,
     confirm: notImplemented,
     mark: notImplemented,

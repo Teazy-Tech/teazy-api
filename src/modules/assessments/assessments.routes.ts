@@ -5,6 +5,7 @@ import { singleUpload } from "../documents/index.js";
 import type { AssessmentsController } from "./assessments.controller.js";
 import {
   AssessmentIdParamsSchema,
+  AssessmentListQuerySchema,
   AssessmentPageParamsSchema,
   ConfirmBodySchema,
   CreateAssessmentBodySchema,
@@ -28,11 +29,12 @@ export function createAssessmentsRouter(options: AssessmentsRouterOptions): Rout
   const upload = singleUpload();
 
   router.post("/", auth, validate({ body: CreateAssessmentBodySchema }), c.create);
-  router.get("/", auth, c.list);
+  router.get("/", auth, validate({ query: AssessmentListQuerySchema }), c.list);
   router.get("/:id", auth, id, c.get);
   router.delete("/:id", auth, id, c.remove);
   router.post("/:id/pages", auth, id, upload, c.addPage);
   router.put("/:id/pages/:pageId", auth, page, upload, c.replacePage);
+  router.get("/:id/pages/:pageId/image", auth, page, c.pageImage);
   router.delete("/:id/pages/:pageId", auth, page, c.removePage);
   router.post(
     "/:id/confirm",

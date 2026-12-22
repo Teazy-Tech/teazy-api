@@ -37,6 +37,7 @@ describe("assessments contract", () => {
       "createAssessment",
       "deleteAssessment",
       "getAssessment",
+      "getAssessmentPageImage",
       "listAssessments",
       "markAssessment",
       "releaseAssessment",
@@ -46,6 +47,18 @@ describe("assessments contract", () => {
       "updateAssessmentMarks",
     ]);
     for (const op of operations) expect(op.security).toEqual([{ bearerAuth: [] }]);
+  });
+
+  it("answers page uploads and marking with 202, for the web to poll", () => {
+    const paths = buildOpenApiDocument().paths ?? {};
+    const codes = (path: string, method: "post" | "put") =>
+      Object.keys(
+        (paths[path] as Record<string, { responses?: object }> | undefined)?.[method]?.responses ??
+          {},
+      );
+    expect(codes("/assessments/{id}/pages", "post")).toContain("202");
+    expect(codes("/assessments/{id}/pages/{pageId}", "put")).toContain("202");
+    expect(codes("/assessments/{id}/mark", "post")).toContain("202");
   });
 
   it("documents a 409 on release, so a release without review is a named error", () => {
@@ -67,6 +80,8 @@ describe("assessments routes", () => {
     ["post", "/api/v1/assessments", { subject: "Maths", classLevel: "JSS 2" }],
     ["get", "/api/v1/assessments", undefined],
     ["get", `/api/v1/assessments/${ID}`, undefined],
+    ["get", `/api/v1/assessments?state=marked&limit=50`, undefined],
+    ["get", `/api/v1/assessments/${ID}/pages/${PAGE}/image`, undefined],
     ["post", `/api/v1/assessments/${ID}/confirm`, { pageOrder: [PAGE] }],
     ["post", `/api/v1/assessments/${ID}/mark`, undefined],
     [
@@ -102,5 +117,11 @@ describe("assessments routes", () => {
 
     const badId = await request(app()).get("/api/v1/assessments/not-a-uuid");
     expect(badId.status).toBe(400);
+
+    const badState = await request(app()).get("/api/v1/assessments?state=finished");
+    expect(badState.status).toBe(400);
+
+    const badLimit = await request(app()).get("/api/v1/assessments?limit=500");
+    expect(badLimit.status).toBe(400);
   });
 });
