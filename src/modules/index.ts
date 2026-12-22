@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createAssessmentsModule } from "./assessments/index.js";
 import { createCurriculumModule } from "./curriculum/index.js";
 import { createDocumentsModule } from "./documents/index.js";
@@ -13,8 +13,17 @@ import { createWorkspaceModule } from "./workspace/index.js";
  * Builds the `/api/v1` router. The database handle is passed in so the same
  * modules can run against staging, local Docker or Testcontainers.
  */
-export function createModulesRouter(database: Parameters<typeof createMeModule>[0]): Router {
+export interface ModulesRouterOptions {
+  /** Rate limit and idempotency (API-04) per route bucket; `server.ts` passes the database-backed ones. */
+  generationGuards?: (bucket: string) => RequestHandler[];
+}
+
+export function createModulesRouter(
+  database: Parameters<typeof createMeModule>[0],
+  options: ModulesRouterOptions = {},
+): Router {
   const router = Router();
+  const guards = (bucket: string) => options.generationGuards?.(bucket) ?? [];
   // One allowance, enforced where lessons, quizzes and resources are made and
   // shown by GET /usage, so the two can't disagree.
   const quota = createPlanQuota(database);
@@ -22,10 +31,10 @@ export function createModulesRouter(database: Parameters<typeof createMeModule>[
   router.use("/assessments", createAssessmentsModule());
   router.use("/curricula", createCurriculumModule(database));
   router.use("/documents", createDocumentsModule());
-  router.use("/lessons", createLessonsModule(database, { quota }));
+  router.use("/lessons", createLessonsModule(database, { quota, guards: guards("lessons") }));
   router.use("/me", createMeModule(database));
-  router.use("/quizzes", createQuizzesModule(database, { quota }));
-  router.use("/resources", createResourcesModule(database, { quota }));
+  router.use("/quizzes", createQuizzesModule(database, { quota, guards: guards("quizzes") }));
+  router.use("/resources", createResourcesModule(database, { quota, guards: guards("resources") }));
   router.use("/usage", createUsageModule(database));
   router.use("/workspace", createWorkspaceModule(database));
 

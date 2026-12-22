@@ -141,6 +141,21 @@ describe("quizzes routes", () => {
     expect(res.status).toBe(400);
   });
 
+  it("rejects question counts outside the allowed range", async () => {
+    const app = appFor("user-a", memoryRepository());
+    for (const extra of [
+      { multipleChoiceCount: 0 },
+      { multipleChoiceCount: 31 },
+      { shortAnswerCount: 16 },
+      { shortAnswerCount: 2.5 },
+    ]) {
+      const res = await request(app)
+        .post("/api/v1/quizzes")
+        .send({ ...body, ...extra });
+      expect(res.status).toBe(400);
+    }
+  });
+
   it("edits, reads and deletes the owner's quiz and hides it from others", async () => {
     const repository = memoryRepository();
     const owner = appFor("user-a", repository);
