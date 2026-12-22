@@ -11,6 +11,7 @@ const page: WorkspacePage = {
   items: [
     {
       kind: "lesson",
+      type: "lesson",
       id: "11111111-1111-4111-8111-111111111111",
       title: "Fractions",
       curriculum: "nigeria-nerdc",
@@ -21,6 +22,7 @@ const page: WorkspacePage = {
     },
     {
       kind: "quiz",
+      type: "quiz",
       id: "22222222-2222-4222-8222-222222222222",
       title: "Fractions quiz",
       curriculum: null,
@@ -90,11 +92,32 @@ describe("workspace routes", () => {
   it("returns 400 for an unknown kind without calling the service", async () => {
     const service = fakeService();
 
-    const res = await request(buildApp(service)).get("/api/v1/workspace?kind=video");
+    const res = await request(buildApp(service)).get("/api/v1/workspace?kind=unknown");
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("VALIDATION_FAILED");
     expect(service.list).not.toHaveBeenCalled();
+  });
+
+  it("accepts video as a kind filter", async () => {
+    const service = fakeService();
+
+    const res = await request(buildApp(service)).get("/api/v1/workspace?kind=video");
+
+    expect(res.status).toBe(200);
+    expect(service.list).toHaveBeenCalledWith(
+      { userId: "user-1" },
+      expect.objectContaining({ kind: "video" }),
+    );
+  });
+
+  it("deletes a video by its non-UUID job id", async () => {
+    const service = fakeService();
+
+    const res = await request(buildApp(service)).delete("/api/v1/workspace/video/job-123");
+
+    expect(res.status).toBe(204);
+    expect(service.remove).toHaveBeenCalledWith({ userId: "user-1" }, "video", "job-123");
   });
 
   it("deletes one item by kind and id", async () => {

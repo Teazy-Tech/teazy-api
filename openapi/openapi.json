@@ -1516,9 +1516,13 @@
           "kind": {
             "$ref": "#/components/schemas/WorkspaceKind"
           },
+          "type": {
+            "$ref": "#/components/schemas/WorkspaceType"
+          },
           "id": {
             "type": "string",
-            "format": "uuid"
+            "minLength": 1,
+            "description": "Item id; UUID for saved_* rows, video job id for videos."
           },
           "title": {
             "type": "string"
@@ -1552,6 +1556,7 @@
         },
         "required": [
           "kind",
+          "type",
           "id",
           "title",
           "curriculum",
@@ -1569,7 +1574,8 @@
           },
           "id": {
             "type": "string",
-            "format": "uuid"
+            "minLength": 1,
+            "description": "UUID for saved_* rows, video job id for videos."
           }
         },
         "required": [
@@ -1584,7 +1590,8 @@
           "quiz",
           "assessment",
           "resource",
-          "marking-scheme"
+          "marking-scheme",
+          "video"
         ],
         "description": "Which saved table an item comes from."
       },
@@ -1664,6 +1671,22 @@
           "data",
           "meta"
         ]
+      },
+      "WorkspaceType": {
+        "type": "string",
+        "enum": [
+          "lesson",
+          "quiz",
+          "assessment",
+          "marking-scheme",
+          "worksheet",
+          "slides",
+          "rubric",
+          "simplification",
+          "video",
+          "resource"
+        ],
+        "description": "Concrete content type used by the web page (e.g. worksheet, slides, rubric)."
       }
     },
     "parameters": {}
@@ -3133,9 +3156,11 @@
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "minLength": 1,
+              "description": "UUID for saved_* rows, video job id for videos."
             },
             "required": true,
+            "description": "UUID for saved_* rows, video job id for videos.",
             "name": "id",
             "in": "path"
           }
