@@ -10,8 +10,16 @@ const curricula = [
   {
     id: "nigeria-nerdc",
     name: "Nigeria (NERDC)",
+    country: "Nigeria",
+    flag: "🇳🇬",
+    terminology: { exam: "Examination", class: "Class" },
     classLevels: ["SS 1", "SS 2", "SS 3"],
     subjects: ["Mathematics", "English Studies"],
+    subjectsByClassLevel: {
+      "SS 1": ["Mathematics", "English Studies"],
+      "SS 2": ["Mathematics", "English Studies"],
+      "SS 3": ["Mathematics", "English Studies"],
+    },
   },
 ];
 
@@ -26,6 +34,7 @@ describe("curriculum routes", () => {
     const res = await request(app).get("/api/v1/curricula");
 
     expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("public, max-age=3600");
     expect(res.body).toEqual({ data: curricula });
     expect(service.list).toHaveBeenCalledTimes(1);
   });
