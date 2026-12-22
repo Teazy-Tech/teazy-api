@@ -18,6 +18,7 @@ const ready: ReadyDocument = {
   text: "Synthetic answer one.",
   mimeType: "image/jpeg",
   characters: 21,
+  pageCount: 1,
 };
 
 const asUser: RequestHandler = (req, _res, next) => {

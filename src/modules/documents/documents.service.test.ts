@@ -5,6 +5,17 @@ type Gateway = DocumentsServiceDeps["gateway"];
 
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
+/** A minimal PDF with `pages` page objects and one page tree. */
+function pdfWithPages(pages: number): Uint8Array {
+  const objects = Array.from(
+    { length: pages },
+    (_, i) => `${i + 3} 0 obj << /Type /Page >> endobj`,
+  );
+  return new TextEncoder().encode(
+    `%PDF-1.7\n2 0 obj << /Type /Pages /Count ${pages} >> endobj\n${objects.join("\n")}\n%%EOF`,
+  );
+}
+
 /** A gateway that answers with `reply`, or throws it when it is an Error. */
 function fakeGateway(reply: string | Error) {
   const generate = vi.fn<Gateway["generate"]>(async (task) => {
@@ -39,6 +50,7 @@ describe("documents service: readDocument", () => {
         text: "Synthetic essay about rivers.",
         mimeType: "image/jpeg",
         characters: 29,
+        pageCount: 1,
       },
     });
   });
@@ -120,5 +132,51 @@ describe("documents service: readDocument", () => {
 
     expect(!result.ok && result.error.code).toBe("PROVIDER_UNAVAILABLE");
     expect(!result.ok && result.error.message).not.toContain("ocr-handwriting");
+  });
+
+  it("returns the page count of a PDF", async () => {
+    const { service } = setup("Page one.\n\nPage two.");
+    const result = await service.readDocument("user-a", {
+      bytes: pdfWithPages(2),
+      mimeType: "application/pdf",
+    });
+
+    expect(result.ok && result.value.pageCount).toBe(2);
+    expect(result.ok && result.value.mimeType).toBe("application/pdf");
+  });
+
+  it("returns a null page count when the PDF does not show its pages", async () => {
+    const { service } = setup("Some text");
+    const bytes = new TextEncoder().encode("%PDF-1.7\n1 0 obj << /Type /ObjStm >> endobj\n%%EOF");
+    const result = await service.readDocument("user-a", { bytes, mimeType: "application/pdf" });
+
+    expect(result.ok && result.value.pageCount).toBeNull();
+  });
+
+  it("accepts a PDF of exactly 20 pages", async () => {
+    const { service, gateway } = setup("Some text");
+    const result = await service.readDocument("user-a", {
+      bytes: pdfWithPages(20),
+      mimeType: "application/pdf",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(gateway.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns VALIDATION_FAILED for a PDF over 20 pages without calling a model", async () => {
+    const { service, gateway } = setup("Some text");
+    const result = await service.readDocument("user-a", {
+      bytes: pdfWithPages(21),
+      mimeType: "application/pdf",
+    });
+
+    expect(!result.ok && result.error.code).toBe("VALIDATION_FAILED");
+    expect(!result.ok && result.error.details).toEqual({
+      fields: {
+        file: ["A PDF can have at most 20 pages. Split it, or upload the pages as photos."],
+      },
+    });
+    expect(gateway.generate).not.toHaveBeenCalled();
   });
 });
