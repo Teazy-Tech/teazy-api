@@ -12,6 +12,8 @@ export * from "./resources.schemas.js";
 export type { Resource, ResourcesService } from "./resources.service.js";
 
 export interface ResourcesModuleOptions {
+  /** Rate limit and idempotency (API-04) for the routes that call a model. */
+  guards?: RequestHandler[];
   /** Injected in tests; defaults to Supabase JWKS verification. */
   authenticate?: RequestHandler;
   gateway?: ResourcesServiceDeps["gateway"];
@@ -35,5 +37,6 @@ export function createResourcesModule(
   return createResourcesRouter({
     controller: createResourcesController(service),
     authenticate: options.authenticate,
+    guards: options.guards,
   });
 }

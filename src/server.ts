@@ -3,6 +3,7 @@ import { getEnv } from "./config/env.js";
 import { createLogger } from "./core/logger.js";
 import { createDb } from "./db/client.js";
 import { createSentryReporter } from "./integrations/monitoring/sentry.js";
+import { createGenerationGuards } from "./middleware/requestSafety.js";
 import { createModulesRouter } from "./modules/index.js";
 
 const env = getEnv();
@@ -19,7 +20,7 @@ const app = createApp({
   logger,
   reportError,
   corsOrigins: env.CORS_ORIGINS,
-  apiRouter: createModulesRouter(db),
+  apiRouter: createModulesRouter(db, { generationGuards: createGenerationGuards(db) }),
   exposeDocs: env.NODE_ENV !== "production",
   readiness: async () => {
     await client`select 1`;

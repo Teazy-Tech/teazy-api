@@ -15,6 +15,8 @@ export { unlimitedQuota } from "./lessons.types.js";
 export type { GenerationKind, GenerationQuota, QuotaReservation } from "./lessons.types.js";
 
 export interface LessonsModuleOptions {
+  /** Rate limit and idempotency (API-04) for the routes that call a model. */
+  guards?: RequestHandler[];
   /** Injected in tests; defaults to Supabase JWKS verification. */
   authenticate?: RequestHandler;
   gateway?: LessonsServiceDeps["gateway"];
@@ -38,5 +40,6 @@ export function createLessonsModule(
   return createLessonsRouter({
     controller: createLessonsController(service),
     authenticate: options.authenticate,
+    guards: options.guards,
   });
 }
