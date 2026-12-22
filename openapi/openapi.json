@@ -1574,8 +1574,7 @@
           },
           "id": {
             "type": "string",
-            "minLength": 1,
-            "description": "UUID for saved_* rows, video job id for videos."
+            "format": "uuid"
           }
         },
         "required": [
@@ -1687,6 +1686,19 @@
           "resource"
         ],
         "description": "Concrete content type used by the web page (e.g. worksheet, slides, rubric)."
+      },
+      "WorkspaceVideoParams": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Video job id from a workspace item."
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     },
     "parameters": {}
@@ -3156,11 +3168,9 @@
           {
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "description": "UUID for saved_* rows, video job id for videos."
+              "format": "uuid"
             },
             "required": true,
-            "description": "UUID for saved_* rows, video job id for videos.",
             "name": "id",
             "in": "path"
           }
@@ -3191,6 +3201,68 @@
           },
           "404": {
             "description": "The item does not exist or belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/video/{id}": {
+      "delete": {
+        "operationId": "deleteWorkspaceVideo",
+        "tags": [
+          "workspace"
+        ],
+        "summary": "Delete one of the signed-in user's saved videos.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Video job id from a workspace item."
+            },
+            "required": true,
+            "description": "Video job id from a workspace item.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "Missing video job id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The video does not exist or belongs to another user.",
             "content": {
               "application/json": {
                 "schema": {
