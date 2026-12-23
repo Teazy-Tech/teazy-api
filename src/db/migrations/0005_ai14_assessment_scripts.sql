@@ -28,6 +28,15 @@ CREATE TABLE "assessment_human_marks" (
 );
 --> statement-breakpoint
 ALTER TABLE "assessment_human_marks" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "assessment_page_images" (
+	"page_id" uuid PRIMARY KEY NOT NULL,
+	"user_id" uuid NOT NULL,
+	"mime_type" text NOT NULL,
+	"bytes" "bytea" NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "assessment_page_images" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "assessment_reviews" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"script_id" uuid NOT NULL,
@@ -54,6 +63,8 @@ CREATE TABLE "assessment_script_pages" (
 	"second_reading" text,
 	"confirmed_text" text,
 	"unreadable_reason" text,
+	"read_error" jsonb,
+	"source_page" integer,
 	"width" integer,
 	"height" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -95,6 +106,7 @@ CREATE TABLE "assessment_scripts" (
 	"scheme_allocations" jsonb,
 	"state" text DEFAULT 'uploaded' NOT NULL,
 	"marking" jsonb,
+	"marking_error" jsonb,
 	"total" numeric(8, 2),
 	"max_total" numeric(8, 2),
 	"confidence" integer,
@@ -115,6 +127,8 @@ ALTER TABLE "assessment_flags" ADD CONSTRAINT "assessment_flags_script_id_fkey" 
 ALTER TABLE "assessment_flags" ADD CONSTRAINT "assessment_flags_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_human_marks" ADD CONSTRAINT "assessment_human_marks_script_id_fkey" FOREIGN KEY ("script_id") REFERENCES "public"."assessment_scripts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_human_marks" ADD CONSTRAINT "assessment_human_marks_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "assessment_page_images" ADD CONSTRAINT "assessment_page_images_page_id_fkey" FOREIGN KEY ("page_id") REFERENCES "public"."assessment_script_pages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "assessment_page_images" ADD CONSTRAINT "assessment_page_images_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_reviews" ADD CONSTRAINT "assessment_reviews_script_id_fkey" FOREIGN KEY ("script_id") REFERENCES "public"."assessment_scripts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_reviews" ADD CONSTRAINT "assessment_reviews_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_script_pages" ADD CONSTRAINT "assessment_script_pages_script_id_fkey" FOREIGN KEY ("script_id") REFERENCES "public"."assessment_scripts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -129,6 +143,7 @@ CREATE INDEX "idx_assessment_script_transitions_script" ON "assessment_script_tr
 CREATE INDEX "idx_assessment_scripts_user" ON "assessment_scripts" USING btree ("user_id","created_at" DESC NULLS LAST,"id");--> statement-breakpoint
 CREATE POLICY "Users read own assessment_flags" ON "assessment_flags" AS PERMISSIVE FOR SELECT TO "authenticated" USING ((auth.uid() = user_id));--> statement-breakpoint
 CREATE POLICY "Users read own assessment_human_marks" ON "assessment_human_marks" AS PERMISSIVE FOR SELECT TO "authenticated" USING ((auth.uid() = user_id));--> statement-breakpoint
+CREATE POLICY "Users read own assessment_page_images" ON "assessment_page_images" AS PERMISSIVE FOR SELECT TO "authenticated" USING ((auth.uid() = user_id));--> statement-breakpoint
 CREATE POLICY "Users read own assessment_reviews" ON "assessment_reviews" AS PERMISSIVE FOR SELECT TO "authenticated" USING ((auth.uid() = user_id));--> statement-breakpoint
 CREATE POLICY "Users read own assessment_script_pages" ON "assessment_script_pages" AS PERMISSIVE FOR SELECT TO "authenticated" USING ((auth.uid() = user_id));--> statement-breakpoint
 CREATE POLICY "Users read own assessment_script_transitions" ON "assessment_script_transitions" AS PERMISSIVE FOR SELECT TO "authenticated" USING ((auth.uid() = user_id));--> statement-breakpoint

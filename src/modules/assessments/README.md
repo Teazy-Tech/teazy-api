@@ -56,3 +56,33 @@ All need a Supabase access token; every query is scoped by the user id from it.
 3. Photo blur and lighting checks (need an image library).
 
 Open questions for the tech lead: whether `MARKING_FAILED` returning to `teacher_checked` is right, whether a reviewed script can be reopened before release, the 1,000-pixel photo threshold, and which model the second reader uses.
+
+## Reading and marking run after the response
+
+Two readings per page, and marking a long script, take longer than the 30-second request timeout, so these answer `202` and the work carries on:
+
+| Request                            | Answers                                 | Poll `GET /assessments/{id}` until                                                             |
+| ---------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `POST /assessments/{id}/pages`     | `202`, the new pages in state `pending` | each page is `read` or `unreadable`; a failed reading sets the page's `readError`              |
+| `PUT /assessments/{id}/pages/{id}` | `202`, the page back in `pending`       | the same                                                                                       |
+| `POST /assessments/{id}/mark`      | `202`, the script in state `marking`    | it is `marked`; if no model could mark it, it is back in `teacher_checked` with `markingError` |
+
+A failed marking uses no quota.
+
+The jobs run in the API process after the response. Pages are read one after another, and a reading is saved only if the page is still the upload it was read from, so a newer photo always wins. If the process restarts mid-job, a page stays `pending` (retry it with `PUT`) and a script can stay in `marking`; recovering stuck scripts is a follow-up.
+
+## Page images
+
+`GET /assessments/{id}/pages/{pageId}/image` returns the page as uploaded (stored in `assessment_page_images`, apart from the page rows), with its own `Content-Type` (a PDF page comes back as a one-page PDF), so the review screen can show it beside its reading after a reload.
+
+## List
+
+`GET /assessments?state=marked&limit=20&cursor=…` returns scripts newest first with `meta.nextCursor`, like `/workspace`. `state` is optional.
+
+```http
+POST /api/v1/assessments/{id}/pages   (multipart, file=script.pdf, 3 pages)
+202 {"data":[{"id":"…","position":1,"status":"pending","sourcePage":1,…},{"position":2,…},{"position":3,…}]}
+
+POST /api/v1/assessments/{id}/mark   (script still uploaded)
+409 {"error":{"code":"CONFLICT","details":{"state":"uploaded"}}}
+```

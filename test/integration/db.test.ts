@@ -21,6 +21,7 @@ const STAGING_TABLES = [
   "assessment_flags",
   "assessment_folders",
   "assessment_human_marks",
+  "assessment_page_images",
   "assessment_reviews",
   "assessment_script_pages",
   "assessment_script_transitions",

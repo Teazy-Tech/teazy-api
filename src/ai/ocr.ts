@@ -156,6 +156,24 @@ export function buildSecondReadingRequest(
   };
 }
 
+/**
+ * Most pages one PDF may have. Covers the 19-page booklets in the subject tests;
+ * a longer script should be split or uploaded as photos, one page per request.
+ */
+export const MAX_PDF_PAGES = 20;
+
+/**
+ * Counts the pages of a PDF from its page objects (`/Type /Page`, not
+ * `/Pages`). Returns undefined when none are visible, for example when the
+ * page tree sits inside a compressed object stream; the caller then lets the
+ * file through and the model reads it as before.
+ */
+export function countPdfPages(bytes: Uint8Array): number | undefined {
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
+  const matches = text.match(/\/Type\s*\/Page(?![A-Za-z])/g);
+  return matches === null ? undefined : matches.length;
+}
+
 export type OcrText = { readable: true; text: string } | { readable: false };
 
 /**

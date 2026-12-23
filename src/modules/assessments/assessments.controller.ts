@@ -2,6 +2,7 @@ import type { Request, RequestHandler, Response } from "express";
 import { AppError } from "../../core/errors.js";
 import { asyncHandler, sendData } from "../../core/http.js";
 import type { AssessmentsService, CreateAssessmentInput } from "./assessments.service.js";
+import type { ScriptState } from "./assessments.state.js";
 
 export interface AssessmentsController {
   create: RequestHandler;
@@ -10,6 +11,7 @@ export interface AssessmentsController {
   remove: RequestHandler;
   addPage: RequestHandler;
   replacePage: RequestHandler;
+  pageImage: RequestHandler;
   removePage: RequestHandler;
   confirm: RequestHandler;
   mark: RequestHandler;
@@ -36,15 +38,6 @@ function upload(req: Request) {
   return { bytes: req.file.buffer, mimeType: req.file.mimetype };
 }
 
-/** Aborts the model calls when the client goes away. */
-function abortOnClose(res: Response): AbortSignal {
-  const abort = new AbortController();
-  res.on("close", () => {
-    if (!res.writableEnded) abort.abort();
-  });
-  return abort.signal;
-}
-
 /** Thin HTTP layer: one service call per route, then the `{ data }` envelope. */
 export function createAssessmentsController(service: AssessmentsService): AssessmentsController {
   const id = (req: Request) => String(req.params.id);
@@ -55,7 +48,13 @@ export function createAssessmentsController(service: AssessmentsService): Assess
       sendData(res, await service.create(userId(req), body), { status: 201 });
     }),
     list: asyncHandler<Request, Response>(async (req, res) => {
-      sendData(res, await service.list(userId(req)));
+      const query = req.query as unknown as {
+        state?: ScriptState;
+        cursor?: string;
+        limit: number;
+      };
+      const page = await service.list(userId(req), query);
+      sendData(res, page.items, { meta: { nextCursor: page.nextCursor } });
     }),
     get: asyncHandler<Request, Response>(async (req, res) => {
       sendData(res, await service.get(userId(req), id(req)));
@@ -65,18 +64,20 @@ export function createAssessmentsController(service: AssessmentsService): Assess
       res.status(204).end();
     }),
     addPage: asyncHandler<Request, Response>(async (req, res) => {
-      const page = await service.addPage(userId(req), id(req), upload(req), abortOnClose(res));
-      sendData(res, page, { status: 201 });
+      const pages = await service.addPage(userId(req), id(req), upload(req));
+      sendData(res, pages, { status: 202 });
     }),
     replacePage: asyncHandler<Request, Response>(async (req, res) => {
-      const page = await service.replacePage(
-        userId(req),
-        id(req),
-        pageId(req),
-        upload(req),
-        abortOnClose(res),
-      );
-      sendData(res, page);
+      const page = await service.replacePage(userId(req), id(req), pageId(req), upload(req));
+      sendData(res, page, { status: 202 });
+    }),
+    pageImage: asyncHandler<Request, Response>(async (req, res) => {
+      const image = await service.pageImage(userId(req), id(req), pageId(req));
+      res
+        .status(200)
+        .type(image.mimeType)
+        .set("Cache-Control", "private, max-age=31536000, immutable")
+        .send(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength));
     }),
     removePage: asyncHandler<Request, Response>(async (req, res) => {
       await service.removePage(userId(req), id(req), pageId(req));
@@ -90,7 +91,7 @@ export function createAssessmentsController(service: AssessmentsService): Assess
       sendData(res, await service.confirm(userId(req), id(req), body));
     }),
     mark: asyncHandler<Request, Response>(async (req, res) => {
-      sendData(res, await service.mark(userId(req), id(req), abortOnClose(res)));
+      sendData(res, await service.mark(userId(req), id(req)), { status: 202 });
     }),
     updateMarks: asyncHandler<Request, Response>(async (req, res) => {
       const body = req.body as {

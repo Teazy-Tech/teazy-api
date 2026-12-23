@@ -21,6 +21,9 @@ export function createFakeAssessmentsRepository() {
   let flags: FlagRow[] = [];
   const reviews: ReviewRow[] = [];
   const human = new Map<string, HumanMarksRow>();
+  const images = new Map<string, { userId: string; mimeType: string; bytes: Uint8Array }>();
+  let clock = Date.parse("2026-12-20T09:00:00Z");
+  const tick = () => new Date((clock += 1000));
   const transitions: (StateChange & { scriptId: string; actorId: string | null })[] = [];
 
   const own = (userId: string, id: string) => {
@@ -84,6 +87,7 @@ export function createFakeAssessmentsRepository() {
         markingScheme: null,
         schemeAllocations: null,
         marking: null,
+        markingError: null,
         total: null,
         maxTotal: null,
         confidence: null,
@@ -94,19 +98,35 @@ export function createFakeAssessmentsRepository() {
         releasedAt: null,
         ...input,
         state: "uploaded",
-        createdAt: now,
+        createdAt: tick(),
         updatedAt: now,
       } as ScriptRow;
       scripts.set(row.id, row);
       return row;
     },
-    async listScripts(userId) {
-      return [...scripts.values()]
+    async listScripts(userId, options) {
+      const sorted = [...scripts.values()]
         .filter((s) => s.userId === userId)
-        .map((script) => ({
+        .filter((s) => options.state === undefined || s.state === options.state)
+        .sort(
+          (a, b) =>
+            b.createdAt.getTime() - a.createdAt.getTime() ||
+            (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+        )
+        .filter(
+          (s) =>
+            options.cursor === undefined ||
+            s.createdAt.getTime() < options.cursor.createdAt.getTime() ||
+            (s.createdAt.getTime() === options.cursor.createdAt.getTime() &&
+              s.id < options.cursor.id),
+        );
+      return {
+        rows: sorted.slice(0, options.limit).map((script) => ({
           script,
           flagCount: flags.filter((f) => f.scriptId === script.id && f.resolvedAt === null).length,
-        }));
+        })),
+        hasMore: sorted.length > options.limit,
+      };
     },
     async findScript(userId, id) {
       return own(userId, id);
@@ -130,38 +150,87 @@ export function createFakeAssessmentsRepository() {
     async listPages(userId, scriptId) {
       return scriptPages(userId, scriptId);
     },
-    async savePage(input) {
+    async addPendingPages(input) {
       const { userId, scriptId } = input;
-      if (own(userId, scriptId) === undefined) return null;
-      let page: PageRow | undefined;
+      const script = own(userId, scriptId);
+      if (script === undefined) return null;
       const existing = scriptPages(userId, scriptId);
-      if (input.replacePageId === undefined) {
-        const now = new Date();
-        page = {
-          ...input.page,
+      const created: PageRow[] = input.pages.map((page, index) => {
+        const now = tick();
+        return {
           id: randomUUID(),
           scriptId,
           userId,
-          position: existing.length + 1,
-          uploadPosition: Math.max(0, ...existing.map((p) => p.uploadPosition)) + 1,
+          position: existing.length + index + 1,
+          uploadPosition: Math.max(0, ...existing.map((p) => p.uploadPosition)) + index + 1,
+          status: "pending",
+          mimeType: page.mimeType,
+          ocrText: null,
+          secondReading: null,
           confirmedText: null,
+          unreadableReason: null,
+          readError: null,
+          sourcePage: page.sourcePage,
+          width: page.width,
+          height: page.height,
           createdAt: now,
           updatedAt: now,
         };
-        pages.push(page);
-      } else {
-        page = existing.find((p) => p.id === input.replacePageId);
-        if (page === undefined) return null;
-        Object.assign(page, input.page, { confirmedText: null });
-      }
-      if (!apply(userId, scriptId, input.changes, userId)) return null;
-      setFlags(
-        userId,
-        scriptId,
-        ["reading", "photo", "page_order"],
-        input.flags(scriptPages(userId, scriptId)),
+      });
+      pages.push(...created);
+      created.forEach((row, i) =>
+        images.set(row.id, { userId, mimeType: row.mimeType, bytes: input.pages[i]!.bytes }),
       );
-      return { page };
+      const all = scriptPages(userId, scriptId);
+      if (!apply(userId, scriptId, input.changes(script.state, all), userId)) return null;
+      setFlags(userId, scriptId, ["reading", "photo", "page_order"], input.flags(all));
+      return created;
+    },
+    async resetPage(input) {
+      const { userId, scriptId } = input;
+      const script = own(userId, scriptId);
+      const page = scriptPages(userId, scriptId).find((p) => p.id === input.pageId);
+      if (script === undefined || page === undefined) return null;
+      Object.assign(page, {
+        status: "pending",
+        mimeType: input.page.mimeType,
+        sourcePage: input.page.sourcePage,
+        width: input.page.width,
+        height: input.page.height,
+        ocrText: null,
+        secondReading: null,
+        confirmedText: null,
+        unreadableReason: null,
+        readError: null,
+        updatedAt: tick(),
+      });
+      images.set(page.id, { userId, mimeType: page.mimeType, bytes: input.page.bytes });
+      const all = scriptPages(userId, scriptId);
+      if (!apply(userId, scriptId, input.changes(script.state, all), userId)) return null;
+      setFlags(userId, scriptId, ["reading", "photo", "page_order"], input.flags(all));
+      return page;
+    },
+    async saveReading(input) {
+      const { userId, scriptId } = input;
+      const script = own(userId, scriptId);
+      const page = scriptPages(userId, scriptId).find((p) => p.id === input.pageId);
+      if (script === undefined || page === undefined) return false;
+      if (page.status !== "pending" || page.updatedAt.getTime() !== input.since.getTime()) {
+        return false;
+      }
+      if ("readError" in input.reading) page.readError = input.reading.readError;
+      else Object.assign(page, input.reading, { readError: null });
+      page.updatedAt = tick();
+      const all = scriptPages(userId, scriptId);
+      apply(userId, scriptId, input.changes(script.state, all), null);
+      setFlags(userId, scriptId, ["reading", "photo", "page_order"], input.flags(all));
+      return true;
+    },
+    async pageImage(userId, scriptId, pageId) {
+      const page = scriptPages(userId, scriptId).find((p) => p.id === pageId);
+      const image = images.get(pageId);
+      if (page === undefined || image === undefined || image.userId !== userId) return undefined;
+      return { mimeType: image.mimeType, bytes: image.bytes };
     },
     async removePage(input) {
       const { userId, scriptId } = input;

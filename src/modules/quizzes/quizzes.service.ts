@@ -2,7 +2,12 @@ import { getEnv } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
 import { createAiGateway, type AiGateway } from "../../ai/gateway.js";
 import { createProviders } from "../../ai/providers/index.js";
-import { buildQuizRequest, QUIZ_PROMPT_VERSION } from "../../ai/quiz.js";
+import {
+  buildQuizRequest,
+  DEFAULT_MULTIPLE_CHOICE_COUNT,
+  DEFAULT_SHORT_ANSWER_COUNT,
+  QUIZ_PROMPT_VERSION,
+} from "../../ai/quiz.js";
 import { toGenerationError, unlimitedQuota, type GenerationQuota } from "../lessons/index.js";
 import type { QuizRow, QuizzesRepository } from "./quizzes.repository.js";
 import {
@@ -35,6 +40,10 @@ export interface CreateQuizInput {
   topic?: string;
   language: string;
   title?: string;
+  /** Defaults to 8 when omitted. */
+  multipleChoiceCount?: number;
+  /** Defaults to 2 when omitted. */
+  shortAnswerCount?: number;
 }
 
 export interface UpdateQuizInput {
@@ -75,6 +84,20 @@ export function buildMarkingGuide(quiz: QuizContent): MarkingGuide {
       multipleChoice.length * MULTIPLE_CHOICE_MARKS + shortAnswer.length * SHORT_ANSWER_MARKS,
     multipleChoice,
     shortAnswer,
+  };
+}
+
+/**
+ * Keeps at most the requested number of each kind. A model that returns fewer
+ * is kept as returned: every question is still usable and the teacher can edit.
+ */
+export function limitQuiz(
+  quiz: QuizContent,
+  counts: { multipleChoice: number; shortAnswer: number },
+): QuizContent {
+  return {
+    multipleChoice: quiz.multipleChoice.slice(0, counts.multipleChoice),
+    shortAnswer: quiz.shortAnswer.slice(0, counts.shortAnswer),
   };
 }
 
@@ -119,12 +142,21 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
         });
       }
       try {
-        const { data } = await gateway.generateStructured(
+        const counts = {
+          multipleChoice: input.multipleChoiceCount ?? DEFAULT_MULTIPLE_CHOICE_COUNT,
+          shortAnswer: input.shortAnswerCount ?? DEFAULT_SHORT_ANSWER_COUNT,
+        };
+        const { data: generated } = await gateway.generateStructured(
           "quiz",
           QuizContentSchema,
-          buildQuizRequest({ lessonContent: input.lessonContent, language: input.language }),
+          buildQuizRequest({
+            lessonContent: input.lessonContent,
+            language: input.language,
+            counts,
+          }),
           { promptVersion: QUIZ_PROMPT_VERSION, userId, signal },
         );
+        const data = limitQuiz(generated, counts);
         const row = await repository.insert(userId, {
           title: input.title ?? `${input.topic ?? input.subject} quiz`,
           curriculum: input.curriculum ?? null,

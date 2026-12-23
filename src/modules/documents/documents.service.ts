@@ -5,6 +5,8 @@ import { createAiGateway, type AiGateway } from "../../ai/gateway.js";
 import {
   buildOcrRequest,
   buildSecondReadingRequest,
+  countPdfPages,
+  MAX_PDF_PAGES,
   OCR_PROMPT_VERSION,
   ocrMediaPart,
   readOcrText,
@@ -29,6 +31,8 @@ export interface ReadyDocument {
   text: string;
   mimeType: OcrMimeType;
   characters: number;
+  /** 1 for an image; a PDF's page count, or null when it cannot be counted. */
+  pageCount: number | null;
 }
 
 export interface ReadOptions {
@@ -54,6 +58,8 @@ const UNREADABLE_MESSAGES: Record<Exclude<OcrMediaFailure, "UNSUPPORTED_TYPE">, 
   UNRECOGNISED_CONTENT: "The uploaded file is damaged or is not the image or PDF it claims to be.",
 };
 
+const TOO_MANY_PAGES_MESSAGE = `A PDF can have at most ${MAX_PDF_PAGES} pages. Split it, or upload the pages as photos.`;
+
 const NO_WRITING_MESSAGE =
   "We couldn't read any writing in this upload. Try a clearer, well-lit photo or scan.";
 
@@ -74,6 +80,17 @@ export function createDocumentsService({ gateway }: DocumentsServiceDeps): Docum
           new AppError("UNREADABLE_UPLOAD", {
             message: UNREADABLE_MESSAGES[media.reason],
             details: { reason: media.reason },
+          }),
+        );
+      }
+
+      const pageCount =
+        media.mimeType === "application/pdf" ? (countPdfPages(upload.bytes) ?? null) : 1;
+      if (pageCount !== null && pageCount > MAX_PDF_PAGES) {
+        return err(
+          new AppError("VALIDATION_FAILED", {
+            message: TOO_MANY_PAGES_MESSAGE,
+            details: { fields: { file: [TOO_MANY_PAGES_MESSAGE] } },
           }),
         );
       }
@@ -105,6 +122,7 @@ export function createDocumentsService({ gateway }: DocumentsServiceDeps): Docum
         text: read.text,
         mimeType: media.mimeType,
         characters: read.text.length,
+        pageCount,
       });
     },
   };

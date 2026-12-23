@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOcrRequest,
+  countPdfPages,
   normaliseOcrMime,
   OCR_MIME_TYPES,
   OCR_SYSTEM_PROMPT,
@@ -134,4 +135,20 @@ describe("readOcrText", () => {
       expect(readOcrText(reply)).toEqual({ readable: false });
     },
   );
+});
+
+describe("countPdfPages", () => {
+  it("counts page objects and not the page tree", () => {
+    const pdf = text(
+      "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n" +
+        "2 0 obj << /Type /Pages /Count 3 >> endobj\n" +
+        "3 0 obj << /Type /Page >> endobj\n4 0 obj << /Type/Page >> endobj\n" +
+        "5 0 obj << /Type /Page /Parent 2 0 R >> endobj",
+    );
+    expect(countPdfPages(pdf)).toBe(3);
+  });
+
+  it("returns undefined when no page objects are visible", () => {
+    expect(countPdfPages(PDF)).toBeUndefined();
+  });
 });

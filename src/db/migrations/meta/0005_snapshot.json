@@ -1,5 +1,5 @@
 {
-  "id": "351a5aca-7eaa-48b2-84b6-9553b06945e2",
+  "id": "a3acb0af-a9da-4be7-a9a2-ac4d7138f7e7",
   "prevId": "c40347d1-6403-4076-86cb-c9736716bab2",
   "version": "7",
   "dialect": "postgresql",
@@ -3781,6 +3781,88 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
+    "public.assessment_page_images": {
+      "name": "assessment_page_images",
+      "schema": "",
+      "columns": {
+        "page_id": {
+          "name": "page_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "assessment_page_images_page_id_fkey": {
+          "name": "assessment_page_images_page_id_fkey",
+          "tableFrom": "assessment_page_images",
+          "tableTo": "assessment_script_pages",
+          "columnsFrom": [
+            "page_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "assessment_page_images_user_id_fkey": {
+          "name": "assessment_page_images_user_id_fkey",
+          "tableFrom": "assessment_page_images",
+          "tableTo": "users",
+          "schemaTo": "auth",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "Users read own assessment_page_images": {
+          "name": "Users read own assessment_page_images",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "authenticated"
+          ],
+          "using": "(auth.uid() = user_id)"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.assessment_reviews": {
       "name": "assessment_reviews",
       "schema": "",
@@ -3984,6 +4066,18 @@
         "unreadable_reason": {
           "name": "unreadable_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "read_error": {
+          "name": "read_error",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_page": {
+          "name": "source_page",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -4312,6 +4406,12 @@
         },
         "marking": {
           "name": "marking",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "marking_error": {
+          "name": "marking_error",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

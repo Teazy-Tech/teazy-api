@@ -3,6 +3,7 @@ import {
   boolean,
   type AnyPgColumn,
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -70,6 +71,16 @@ const ownerRead = (name: string) =>
     using: sql`(auth.uid() = user_id)`,
   });
 
+/** Page files as uploaded, so the review screen can show them after a reload. */
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+/** A failed background job: which code, what to tell the teacher, when. */
+export interface JobError {
+  code: "PROVIDER_UNAVAILABLE" | "INTERNAL";
+  message: string;
+  at: string;
+}
+
 const userFk = (table: { userId: AnyPgColumn }, name: string) =>
   foreignKey({ columns: [table.userId], foreignColumns: [usersInAuth.id], name }).onDelete(
     "cascade",
@@ -98,6 +109,8 @@ export const assessmentScripts = pgTable(
     state: text("state").notNull().default("uploaded"),
     /** The checked marking: per-question marks, feedback and the marker's summary. */
     marking: jsonb("marking").$type<unknown>(),
+    /** Why the last marking failed; cleared when marking starts again. */
+    markingError: jsonb("marking_error").$type<JobError>(),
     total: numeric("total", { precision: 8, scale: 2, mode: "number" }),
     maxTotal: numeric("max_total", { precision: 8, scale: 2, mode: "number" }),
     confidence: integer("confidence"),
@@ -147,6 +160,10 @@ export const assessmentScriptPages = pgTable(
     /** Teacher-corrected text; marking uses it in place of `ocr_text` when set. */
     confirmedText: text("confirmed_text"),
     unreadableReason: text("unreadable_reason"),
+    /** Why the last reading failed (the page stays pending); cleared on retry. */
+    readError: jsonb("read_error").$type<JobError>(),
+    /** Page number inside the uploaded PDF, or null for a photo. */
+    sourcePage: integer("source_page"),
     width: integer("width"),
     height: integer("height"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -169,6 +186,27 @@ export const assessmentScriptPages = pgTable(
       sql`${table.status} <> 'read' OR ${table.ocrText} IS NOT NULL`,
     ),
     ownerRead("Users read own assessment_script_pages"),
+  ],
+).enableRLS();
+
+/** The file of each page, kept apart so page lists stay small. */
+export const assessmentPageImages = pgTable(
+  "assessment_page_images",
+  {
+    pageId: uuid("page_id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    mimeType: text("mime_type").notNull(),
+    bytes: bytea("bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.pageId],
+      foreignColumns: [assessmentScriptPages.id],
+      name: "assessment_page_images_page_id_fkey",
+    }).onDelete("cascade"),
+    userFk(table, "assessment_page_images_user_id_fkey"),
+    ownerRead("Users read own assessment_page_images"),
   ],
 ).enableRLS();
 

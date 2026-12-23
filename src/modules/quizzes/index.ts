@@ -12,6 +12,8 @@ export * from "./quizzes.schemas.js";
 export type { Quiz, QuizzesService } from "./quizzes.service.js";
 
 export interface QuizzesModuleOptions {
+  /** Rate limit and idempotency (API-04) for the routes that call a model. */
+  guards?: RequestHandler[];
   /** Injected in tests; defaults to Supabase JWKS verification. */
   authenticate?: RequestHandler;
   gateway?: QuizzesServiceDeps["gateway"];
@@ -32,5 +34,6 @@ export function createQuizzesModule(
   return createQuizzesRouter({
     controller: createQuizzesController(service),
     authenticate: options.authenticate,
+    guards: options.guards,
   });
 }

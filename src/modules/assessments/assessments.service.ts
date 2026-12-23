@@ -2,6 +2,7 @@ import { getEnv } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
 import { createAiGateway, type AiGateway } from "../../ai/gateway.js";
 import { createProviders } from "../../ai/providers/index.js";
+import { ocrMediaPart } from "../../ai/ocr.js";
 import {
   ASSESS_SCRIPT_PROMPT_VERSION,
   AssessScriptOutputSchema,
@@ -21,16 +22,22 @@ import { compareScript, type ScriptComparison } from "./assessments.compare.js";
 import { compareReadings, type ReviewFlag } from "./assessments.flags.js";
 import { checkMarking, normaliseQuestionId } from "./assessments.marking.js";
 import { checkPageOrder } from "./assessments.pageOrder.js";
+import { splitPdf } from "./assessments.pdf.js";
 import { imageSize, photoQualityFlags } from "./assessments.photo.js";
 import type {
   AssessmentsRepository,
   FlagRow,
   HumanMarksRow,
+  JobError,
+  NewPendingPage,
+  PageReading,
   PageRow,
   ReviewRow,
+  ScriptCursor,
   ScriptRow,
   StateChange,
 } from "./assessments.repository.js";
+import { MAX_PDF_PAGES_PER_UPLOAD } from "./assessments.schemas.js";
 import {
   applyMarkChanges,
   transition,
@@ -56,6 +63,61 @@ export interface AssessmentsServiceDeps {
   secondReader: SecondReader;
   gateway: Pick<AiGateway, "generateStructured">;
   quota?: MarkingQuota;
+  /**
+   * Runs reading and marking after the response (202). Tests pass a runner
+   * they can wait on; the default runs the job and reports a crash to `onError`.
+   */
+  background?: (job: () => Promise<void>) => void;
+  onError?: (error: unknown) => void;
+}
+
+function jobError(cause: unknown, message: string): JobError {
+  const code =
+    cause instanceof AppError && cause.code === "PROVIDER_UNAVAILABLE"
+      ? "PROVIDER_UNAVAILABLE"
+      : cause instanceof Error && "code" in cause && cause.code === "INVALID_OUTPUT"
+        ? "PROVIDER_UNAVAILABLE"
+        : "INTERNAL";
+  return { code, message, at: new Date().toISOString() };
+}
+
+function toMarkingError(cause: unknown): unknown {
+  if (cause instanceof Error && "code" in cause && cause.code === "INVALID_OUTPUT") {
+    return new AppError("PROVIDER_UNAVAILABLE", { cause });
+  }
+  return cause instanceof AppError ? cause : toGenerationError(cause);
+}
+
+function encodeCursor(cursor: ScriptCursor): string {
+  return Buffer.from(
+    JSON.stringify({ createdAt: cursor.createdAt.toISOString(), id: cursor.id }),
+    "utf8",
+  ).toString("base64url");
+}
+
+function decodeCursor(raw: string): ScriptCursor {
+  const invalid = () =>
+    new AppError("VALIDATION_FAILED", {
+      message: "Invalid cursor.",
+      details: { fields: { cursor: ["Invalid cursor."] } },
+    });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw invalid();
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    typeof (parsed as { createdAt?: unknown }).createdAt !== "string" ||
+    typeof (parsed as { id?: unknown }).id !== "string"
+  ) {
+    throw invalid();
+  }
+  const createdAt = new Date((parsed as { createdAt: string }).createdAt);
+  if (Number.isNaN(createdAt.getTime())) throw invalid();
+  return { createdAt, id: (parsed as { id: string }).id };
 }
 
 export interface CreateAssessmentInput {
@@ -171,6 +233,8 @@ function toPage(page: PageRow) {
     text: pageText(page),
     unreadableReason: page.unreadableReason as
       "EMPTY_FILE" | "UNRECOGNISED_CONTENT" | "NO_READABLE_TEXT" | null,
+    readError: page.readError ?? null,
+    sourcePage: page.sourcePage,
     width: page.width,
     height: page.height,
   };
@@ -236,6 +300,7 @@ function toAssessment(
     pageOrder,
     flags: details.flags.map(toFlag),
     marking,
+    markingError: script.markingError ?? null,
     reviews: details.reviews.map((review) => ({
       questionId: review.questionId,
       reviewerId: review.reviewerId,
@@ -263,6 +328,13 @@ export type Assessment = ReturnType<typeof toAssessment>;
 export function createAssessmentsService(deps: AssessmentsServiceDeps) {
   const { repository, documents, secondReader, gateway } = deps;
   const quota = deps.quota ?? unlimitedMarking;
+  const onError = deps.onError ?? (() => undefined);
+  const background =
+    deps.background ??
+    ((job: () => Promise<void>) => {
+      void job().catch(onError);
+    });
+  const pageChanges = (state: string, pages: PageRow[]) => pageEvents(state as ScriptState, pages);
 
   async function load(userId: string, id: string): Promise<ScriptRow> {
     const script = await repository.findScript(userId, id);
@@ -275,34 +347,108 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
     return toAssessment(script, await repository.findDetails(userId, id));
   }
 
-  async function readPage(userId: string, upload: UploadedDocument, signal?: AbortSignal) {
+  /** Both readings of one page. Throws when every OCR model failed. */
+  async function readPage(userId: string, upload: UploadedDocument): Promise<PageReading> {
     const [first, second] = await Promise.all([
-      documents.readDocument(userId, upload, { signal }),
-      secondReader.readSecondReading(userId, upload, { signal }),
+      documents.readDocument(userId, upload),
+      secondReader.readSecondReading(userId, upload),
     ]);
-    const size = imageSize(upload.bytes, upload.mimeType.split(";")[0]!.trim().toLowerCase());
     if (first.ok) {
       return {
-        status: "read" as const,
+        status: "read",
         mimeType: first.value.mimeType,
         ocrText: first.value.text,
         secondReading: second,
         unreadableReason: null,
-        width: size?.width ?? null,
-        height: size?.height ?? null,
       };
     }
     if (first.error.code !== "UNREADABLE_UPLOAD") throw first.error;
     const details = first.error.details as { reason?: string } | undefined;
     return {
-      status: "unreadable" as const,
+      status: "unreadable",
       mimeType: upload.mimeType,
       ocrText: null,
       secondReading: null,
       unreadableReason: details?.reason ?? "NO_READABLE_TEXT",
-      width: size?.width ?? null,
-      height: size?.height ?? null,
     };
+  }
+
+  /**
+   * Checks the upload's type and turns it into pages: a photo is one page, a
+   * PDF one page per PDF page (at most `maxPages`). Nothing is read yet.
+   */
+  async function toPendingPages(upload: UploadedDocument, maxPages: number) {
+    const declared = upload.mimeType.split(";")[0]!.trim().toLowerCase();
+    const media = ocrMediaPart(upload.bytes, upload.mimeType);
+    if (!media.ok && media.reason === "UNSUPPORTED_TYPE") {
+      const message = "Upload a JPEG, PNG, WebP, HEIC or PDF file.";
+      throw new AppError("VALIDATION_FAILED", {
+        message,
+        details: { fields: { file: [message] } },
+      });
+    }
+    const mimeType = media.ok ? media.mimeType : declared;
+    if (mimeType === "application/pdf") {
+      const split = await splitPdf(upload.bytes, maxPages);
+      if (!split.ok) {
+        const message =
+          maxPages === 1
+            ? "Replace a page with a photo or a one-page PDF."
+            : `A PDF can have at most ${maxPages} pages. This one has ${split.pageCount}.`;
+        throw new AppError("VALIDATION_FAILED", {
+          message,
+          details: { fields: { file: [message] } },
+        });
+      }
+      return split.pages.map((bytes, index): NewPendingPage => ({
+        mimeType,
+        bytes,
+        sourcePage: split.pages.length > 1 ? index + 1 : null,
+        width: null,
+        height: null,
+      }));
+    }
+    const size = imageSize(upload.bytes, mimeType);
+    return [
+      {
+        mimeType,
+        bytes: upload.bytes,
+        sourcePage: null,
+        width: size?.width ?? null,
+        height: size?.height ?? null,
+      } satisfies NewPendingPage,
+    ];
+  }
+
+  /** Reads pending pages one after another and saves each reading. */
+  function readInBackground(userId: string, scriptId: string, pages: PageRow[]) {
+    background(async () => {
+      for (const page of pages) {
+        const image = await repository.pageImage(userId, scriptId, page.id);
+        if (image === undefined) continue;
+        let reading: PageReading;
+        try {
+          reading = await readPage(userId, { bytes: image.bytes, mimeType: image.mimeType });
+        } catch (cause) {
+          onError(cause);
+          reading = {
+            readError: jobError(
+              cause,
+              "This page could not be read just now. Retry it with the same or a new photo.",
+            ),
+          };
+        }
+        await repository.saveReading({
+          userId,
+          scriptId,
+          pageId: page.id,
+          since: page.updatedAt,
+          reading,
+          changes: pageChanges,
+          flags: pageFlags,
+        });
+      }
+    });
   }
 
   function requireBeforeConfirm(script: ScriptRow) {
@@ -314,36 +460,87 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
     }
   }
 
-  async function savePage(
+  /** The marking itself, after the response: checked marks, or back to teacher_checked. */
+  async function markScript(
     userId: string,
     id: string,
-    upload: UploadedDocument,
-    replacePageId?: string,
-    signal?: AbortSignal,
-  ) {
-    const script = await load(userId, id);
-    requireBeforeConfirm(script);
-    const existing = await repository.listPages(userId, id);
-    if (replacePageId !== undefined && !existing.some((page) => page.id === replacePageId)) {
-      throw new AppError("NOT_FOUND", { message: "No such page on this script." });
+    script: ScriptRow,
+    reservation: { commit(): Promise<void>; release(): Promise<void> },
+  ): Promise<void> {
+    try {
+      const pages = await repository.listPages(userId, id);
+      const studentScript = pages
+        .map((page) => `--- Page ${page.position} ---\n${pageText(page) ?? ""}`)
+        .join("\n\n");
+      const { data } = await gateway.generateStructured(
+        "assess-script",
+        AssessScriptOutputSchema,
+        buildAssessScriptRequest({
+          curriculum: script.curriculum ?? "Nigeria (NERDC)",
+          subject: script.subject,
+          subjectProfile: script.subjectProfile ?? undefined,
+          classLevel: script.classLevel,
+          assessmentType: script.assessmentType ?? undefined,
+          markingStyle: script.markingStyle as MarkingStyle,
+          language: script.language,
+          questionPaper: script.questionPaper ?? undefined,
+          markingScheme: script.markingScheme ?? undefined,
+          studentScript,
+        }),
+        { promptVersion: ASSESS_SCRIPT_PROMPT_VERSION, userId },
+      );
+      const checked = checkMarking(data, script.schemeAllocations ?? undefined);
+      const byId = new Map(data.perQuestion.map((q) => [normaliseQuestionId(q.number), q]));
+      const marking: StoredMarking = {
+        total: checked.total,
+        maxTotal: checked.maxTotal,
+        percentage: checked.percentage,
+        grade: data.grade || gradeFromPercent(checked.percentage),
+        confidence: Math.round(data.confidence),
+        manualReviewRecommended: checked.manualReviewRecommended,
+        summary: data.summary,
+        perQuestion: checked.perQuestion.map((q) => ({
+          ...q,
+          number: byId.get(q.questionId)?.number ?? q.questionId,
+          studentAnswer: byId.get(q.questionId)?.studentAnswer ?? null,
+          feedback: byId.get(q.questionId)?.feedback ?? null,
+        })),
+        strengths: data.strengths,
+        improvements: data.improvements,
+        teacherComment: data.teacherComment,
+      };
+      const saved = await repository.changeState({
+        userId,
+        scriptId: id,
+        changes: [step("marking", "MARKING_SUCCEEDED")],
+        actorId: null,
+        set: {
+          marking,
+          total: marking.total,
+          maxTotal: marking.maxTotal,
+          confidence: marking.confidence,
+          manualReviewRecommended: marking.manualReviewRecommended,
+        },
+        markingFlags: checked.flags,
+      });
+      if (!saved) throw conflict("The script changed while it was marked.", "marking");
+      await reservation.commit();
+    } catch (cause) {
+      onError(cause);
+      await reservation.release();
+      await repository.changeState({
+        userId,
+        scriptId: id,
+        changes: [step("marking", "MARKING_FAILED")],
+        actorId: null,
+        set: {
+          markingError: jobError(
+            toMarkingError(cause),
+            "The script could not be marked just now. Please try again.",
+          ),
+        },
+      });
     }
-    const page = await readPage(userId, upload, signal);
-    const after = [
-      ...existing.filter((p) => p.id !== replacePageId).map((p) => ({ status: p.status })),
-      { status: page.status },
-    ];
-    const saved = await repository.savePage({
-      userId,
-      scriptId: id,
-      page,
-      replacePageId,
-      changes: pageEvents(script.state as ScriptState, after),
-      flags: pageFlags,
-    });
-    if (saved === null) {
-      throw conflict("The script changed while the page was read. Please try again.", script.state);
-    }
-    return toPage(saved.page);
   }
 
   return {
@@ -366,8 +563,19 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
       return toAssessment(script, { pages: [], flags: [], reviews: [] });
     },
 
-    async list(userId: string) {
-      return (await repository.listScripts(userId)).map(({ script, flagCount }) => ({
+    async list(userId: string, input: { state?: ScriptState; cursor?: string; limit: number }) {
+      const cursor = input.cursor === undefined ? undefined : decodeCursor(input.cursor);
+      const { rows, hasMore } = await repository.listScripts(userId, {
+        state: input.state,
+        cursor,
+        limit: input.limit,
+      });
+      const last = rows.at(-1)?.script;
+      const nextCursor =
+        hasMore && last !== undefined
+          ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+          : null;
+      const items = rows.map(({ script, flagCount }) => ({
         id: script.id,
         title: script.title,
         studentName: script.studentName,
@@ -380,6 +588,7 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
         maxTotal: script.maxTotal,
         flagCount,
       }));
+      return { items, nextCursor };
     },
 
     get: view,
@@ -388,18 +597,55 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
       if (!(await repository.deleteScript(userId, id))) throw notFound();
     },
 
-    addPage(userId: string, id: string, upload: UploadedDocument, signal?: AbortSignal) {
-      return savePage(userId, id, upload, undefined, signal);
+    /** Saves the upload as pending pages and reads them after the response. */
+    async addPage(userId: string, id: string, upload: UploadedDocument) {
+      const script = await load(userId, id);
+      requireBeforeConfirm(script);
+      const pending = await toPendingPages(upload, MAX_PDF_PAGES_PER_UPLOAD);
+      const created = await repository.addPendingPages({
+        userId,
+        scriptId: id,
+        pages: pending,
+        changes: pageChanges,
+        flags: pageFlags,
+      });
+      if (created === null) {
+        throw conflict("The script changed meanwhile. Please reload it.", script.state);
+      }
+      readInBackground(userId, id, created);
+      return created.map(toPage);
     },
 
-    replacePage(
-      userId: string,
-      id: string,
-      pageId: string,
-      upload: UploadedDocument,
-      signal?: AbortSignal,
-    ) {
-      return savePage(userId, id, upload, pageId, signal);
+    /** Puts one page back to pending with a new file and reads it after the response. */
+    async replacePage(userId: string, id: string, pageId: string, upload: UploadedDocument) {
+      const script = await load(userId, id);
+      requireBeforeConfirm(script);
+      const existing = await repository.listPages(userId, id);
+      if (!existing.some((page) => page.id === pageId)) {
+        throw new AppError("NOT_FOUND", { message: "No such page on this script." });
+      }
+      const [pending] = await toPendingPages(upload, 1);
+      const page = await repository.resetPage({
+        userId,
+        scriptId: id,
+        pageId,
+        page: pending!,
+        changes: pageChanges,
+        flags: pageFlags,
+      });
+      if (page === null) {
+        throw conflict("The script changed meanwhile. Please reload it.", script.state);
+      }
+      readInBackground(userId, id, [page]);
+      return toPage(page);
+    },
+
+    async pageImage(userId: string, id: string, pageId: string) {
+      const image = await repository.pageImage(userId, id, pageId);
+      if (image === undefined) {
+        throw new AppError("NOT_FOUND", { message: "No such page on this script." });
+      }
+      return image;
     },
 
     async removePage(userId: string, id: string, pageId: string): Promise<void> {
@@ -453,7 +699,8 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
       return view(userId, id);
     },
 
-    async mark(userId: string, id: string, signal?: AbortSignal): Promise<Assessment> {
+    /** Moves the script to `marking` and marks it after the response. */
+    async mark(userId: string, id: string): Promise<Assessment> {
       const script = await load(userId, id);
       if (script.state !== "teacher_checked") {
         throw conflict("Only a confirmed script can be marked.", script.state);
@@ -469,88 +716,17 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
         scriptId: id,
         changes: [step("teacher_checked", "MARKING_STARTED")],
         actorId: userId,
+        set: { markingError: null },
       });
       if (!started) {
         await reservation.release();
         throw conflict("This script is already being marked.", script.state);
       }
-      try {
-        const pages = await repository.listPages(userId, id);
-        const studentScript = pages
-          .map((page) => `--- Page ${page.position} ---\n${pageText(page) ?? ""}`)
-          .join("\n\n");
-        const { data } = await gateway.generateStructured(
-          "assess-script",
-          AssessScriptOutputSchema,
-          buildAssessScriptRequest({
-            curriculum: script.curriculum ?? "Nigeria (NERDC)",
-            subject: script.subject,
-            subjectProfile: script.subjectProfile ?? undefined,
-            classLevel: script.classLevel,
-            assessmentType: script.assessmentType ?? undefined,
-            markingStyle: script.markingStyle as MarkingStyle,
-            language: script.language,
-            questionPaper: script.questionPaper ?? undefined,
-            markingScheme: script.markingScheme ?? undefined,
-            studentScript,
-          }),
-          { promptVersion: ASSESS_SCRIPT_PROMPT_VERSION, userId, signal },
-        );
-        const checked = checkMarking(data, script.schemeAllocations ?? undefined);
-        const byId = new Map(data.perQuestion.map((q) => [normaliseQuestionId(q.number), q]));
-        const marking: StoredMarking = {
-          total: checked.total,
-          maxTotal: checked.maxTotal,
-          percentage: checked.percentage,
-          grade: data.grade || gradeFromPercent(checked.percentage),
-          confidence: Math.round(data.confidence),
-          manualReviewRecommended: checked.manualReviewRecommended,
-          summary: data.summary,
-          perQuestion: checked.perQuestion.map((q) => ({
-            ...q,
-            number: byId.get(q.questionId)?.number ?? q.questionId,
-            studentAnswer: byId.get(q.questionId)?.studentAnswer ?? null,
-            feedback: byId.get(q.questionId)?.feedback ?? null,
-          })),
-          strengths: data.strengths,
-          improvements: data.improvements,
-          teacherComment: data.teacherComment,
-        };
-        const saved = await repository.changeState({
-          userId,
-          scriptId: id,
-          changes: [step("marking", "MARKING_SUCCEEDED")],
-          actorId: null,
-          set: {
-            marking,
-            total: marking.total,
-            maxTotal: marking.maxTotal,
-            confidence: marking.confidence,
-            manualReviewRecommended: marking.manualReviewRecommended,
-          },
-          markingFlags: checked.flags,
-        });
-        if (!saved) throw conflict("The script changed while it was marked.", "marking");
-        await reservation.commit();
-        return view(userId, id);
-      } catch (cause) {
-        await reservation.release();
-        await repository.changeState({
-          userId,
-          scriptId: id,
-          changes: [step("marking", "MARKING_FAILED")],
-          actorId: null,
-        });
-        if (cause instanceof Error && "code" in cause && cause.code === "INVALID_OUTPUT") {
-          throw new AppError("PROVIDER_UNAVAILABLE", {
-            message: "The script could not be marked. Please try again.",
-            cause,
-          });
-        }
-        throw toGenerationError(cause);
-      }
+      // The response shows the script in `marking`, whatever the job does next.
+      const marking = await view(userId, id);
+      background(() => markScript(userId, id, script, reservation));
+      return marking;
     },
-
     async updateMarks(userId: string, id: string, changes: MarkChange[]): Promise<Assessment> {
       const script = await load(userId, id);
       const marking = storedMarking(script);

@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
 import {
   assessmentFlags,
   assessmentHumanMarks,
+  assessmentPageImages,
   assessmentReviews,
   assessmentScriptPages,
   assessmentScripts,
@@ -22,14 +23,34 @@ export type NewScript = Omit<
   "id" | "userId" | "state" | "createdAt" | "updatedAt"
 >;
 
-export interface NewPage {
-  status: "read" | "unreadable";
+export type JobError = NonNullable<PageRow["readError"]>;
+
+/** A page as uploaded, before it is read. */
+export interface NewPendingPage {
   mimeType: string;
-  ocrText: string | null;
-  secondReading: string | null;
-  unreadableReason: string | null;
+  bytes: Uint8Array;
+  sourcePage: number | null;
   width: number | null;
   height: number | null;
+}
+
+/** The outcome of reading one page: its text, or why it could not be read. */
+export type PageReading =
+  | {
+      status: "read" | "unreadable";
+      mimeType: string;
+      ocrText: string | null;
+      secondReading: string | null;
+      unreadableReason: string | null;
+    }
+  | { readError: JobError };
+
+/** The state changes a script needs for its pages, worked out inside the write. */
+export type PageChanges = (state: string, pages: PageRow[]) => StateChange[];
+
+export interface ScriptCursor {
+  createdAt: Date;
+  id: string;
 }
 
 export interface StateChange {
@@ -117,6 +138,57 @@ export function createAssessmentsRepository(db: Database) {
     }
   }
 
+  async function pagesOf(tx: Tx, userId: string, scriptId: string): Promise<PageRow[]> {
+    return tx
+      .select()
+      .from(assessmentScriptPages)
+      .where(
+        and(eq(assessmentScriptPages.scriptId, scriptId), eq(assessmentScriptPages.userId, userId)),
+      )
+      .orderBy(asc(assessmentScriptPages.position));
+  }
+
+  /** Moves the script to the state its pages call for and rewrites the page flags. */
+  async function settle(
+    tx: Tx,
+    userId: string,
+    scriptId: string,
+    changes: PageChanges,
+    flags: (pages: PageRow[]) => ReviewFlag[],
+    actorId: string | null,
+  ): Promise<boolean> {
+    const [script] = await tx
+      .select({ state: assessmentScripts.state })
+      .from(assessmentScripts)
+      .where(and(eq(assessmentScripts.id, scriptId), eq(assessmentScripts.userId, userId)))
+      .for("update");
+    if (script === undefined) return false;
+    const pages = await pagesOf(tx, userId, scriptId);
+    if (!(await applyChanges(tx, userId, scriptId, changes(script.state, pages), actorId))) {
+      return false;
+    }
+    await replaceFlags(tx, userId, scriptId, ["reading", "photo", "page_order"], flags(pages));
+    return true;
+  }
+
+  async function storeImage(tx: Tx, userId: string, pageId: string, page: NewPendingPage) {
+    const bytes = Buffer.from(page.bytes.buffer, page.bytes.byteOffset, page.bytes.byteLength);
+    await tx
+      .insert(assessmentPageImages)
+      .values({ pageId, userId, mimeType: page.mimeType, bytes })
+      .onConflictDoUpdate({
+        target: assessmentPageImages.pageId,
+        set: { mimeType: page.mimeType, bytes, createdAt: new Date() },
+      });
+  }
+
+  const rolledBack =
+    <T>(value: T) =>
+    (error: unknown) => {
+      if (isRollback(error)) return value;
+      throw error;
+    };
+
   return {
     async insertScript(userId: string, script: NewScript): Promise<ScriptRow> {
       const [row] = await db
@@ -127,7 +199,11 @@ export function createAssessmentsRepository(db: Database) {
       return row;
     },
 
-    async listScripts(userId: string): Promise<ScriptSummaryRow[]> {
+    /** Newest first, `limit` at a time; `hasMore` says whether another page follows. */
+    async listScripts(
+      userId: string,
+      options: { state?: string; cursor?: ScriptCursor; limit: number },
+    ): Promise<{ rows: ScriptSummaryRow[]; hasMore: boolean }> {
       const flagCounts = db
         .select({ scriptId: assessmentFlags.scriptId, value: count().as("value") })
         .from(assessmentFlags)
@@ -138,10 +214,29 @@ export function createAssessmentsRepository(db: Database) {
         .select({ script: assessmentScripts, flagCount: flagCounts.value })
         .from(assessmentScripts)
         .leftJoin(flagCounts, eq(flagCounts.scriptId, assessmentScripts.id))
-        .where(eq(assessmentScripts.userId, userId))
+        .where(
+          and(
+            eq(assessmentScripts.userId, userId),
+            options.state === undefined ? undefined : eq(assessmentScripts.state, options.state),
+            options.cursor === undefined
+              ? undefined
+              : or(
+                  lt(assessmentScripts.createdAt, options.cursor.createdAt),
+                  and(
+                    eq(assessmentScripts.createdAt, options.cursor.createdAt),
+                    lt(assessmentScripts.id, options.cursor.id),
+                  ),
+                ),
+          ),
+        )
         .orderBy(desc(assessmentScripts.createdAt), desc(assessmentScripts.id))
-        .limit(200);
-      return rows.map((row) => ({ script: row.script, flagCount: Number(row.flagCount ?? 0) }));
+        .limit(options.limit + 1);
+      return {
+        rows: rows
+          .slice(0, options.limit)
+          .map((row) => ({ script: row.script, flagCount: Number(row.flagCount ?? 0) })),
+        hasMore: rows.length > options.limit,
+      };
     },
 
     async findScript(userId: string, id: string): Promise<ScriptRow | undefined> {
@@ -200,22 +295,17 @@ export function createAssessmentsRepository(db: Database) {
         .orderBy(asc(assessmentScriptPages.position));
     },
 
-    /**
-     * Adds a page at the end, or replaces one in place, then writes the page
-     * flags and the state changes. False when the script moved on meanwhile.
-     */
-    async savePage(input: {
+    /** Adds pending pages at the end, with their files. Null when the script moved on. */
+    async addPendingPages(input: {
       userId: string;
       scriptId: string;
-      page: NewPage;
-      replacePageId?: string;
-      changes: StateChange[];
+      pages: NewPendingPage[];
+      changes: PageChanges;
       flags: (pages: PageRow[]) => ReviewFlag[];
-    }): Promise<{ page: PageRow } | null> {
+    }): Promise<PageRow[] | null> {
       const { userId, scriptId } = input;
-      return db.transaction(async (tx) => {
-        let page: PageRow | undefined;
-        if (input.replacePageId === undefined) {
+      return db
+        .transaction(async (tx) => {
           const [last] = await tx
             .select({
               position: sql<number>`coalesce(max(${assessmentScriptPages.position}), 0)`,
@@ -228,52 +318,138 @@ export function createAssessmentsRepository(db: Database) {
                 eq(assessmentScriptPages.userId, userId),
               ),
             );
-          [page] = await tx
-            .insert(assessmentScriptPages)
-            .values({
-              ...input.page,
-              scriptId,
-              userId,
-              position: Number(last?.position ?? 0) + 1,
-              uploadPosition: Number(last?.uploads ?? 0) + 1,
-            })
-            .returning();
-        } else {
-          [page] = await tx
+          const created: PageRow[] = [];
+          for (const [index, page] of input.pages.entries()) {
+            const [row] = await tx
+              .insert(assessmentScriptPages)
+              .values({
+                scriptId,
+                userId,
+                status: "pending",
+                mimeType: page.mimeType,
+                sourcePage: page.sourcePage,
+                width: page.width,
+                height: page.height,
+                position: Number(last?.position ?? 0) + index + 1,
+                uploadPosition: Number(last?.uploads ?? 0) + index + 1,
+              })
+              .returning();
+            if (row === undefined) tx.rollback();
+            await storeImage(tx, userId, row!.id, page);
+            created.push(row!);
+          }
+          if (!(await settle(tx, userId, scriptId, input.changes, input.flags, userId))) {
+            tx.rollback();
+          }
+          return created;
+        })
+        .catch(rolledBack(null));
+    },
+
+    /** Puts a page back to pending with a new file. Null when the page or script moved on. */
+    async resetPage(input: {
+      userId: string;
+      scriptId: string;
+      pageId: string;
+      page: NewPendingPage;
+      changes: PageChanges;
+      flags: (pages: PageRow[]) => ReviewFlag[];
+    }): Promise<PageRow | null> {
+      const { userId, scriptId, page } = input;
+      return db
+        .transaction(async (tx) => {
+          const [row] = await tx
             .update(assessmentScriptPages)
-            .set({ ...input.page, confirmedText: null, updatedAt: new Date() })
+            .set({
+              status: "pending",
+              mimeType: page.mimeType,
+              sourcePage: page.sourcePage,
+              width: page.width,
+              height: page.height,
+              ocrText: null,
+              secondReading: null,
+              confirmedText: null,
+              unreadableReason: null,
+              readError: null,
+              updatedAt: new Date(),
+            })
             .where(
               and(
-                eq(assessmentScriptPages.id, input.replacePageId),
+                eq(assessmentScriptPages.id, input.pageId),
                 eq(assessmentScriptPages.scriptId, scriptId),
                 eq(assessmentScriptPages.userId, userId),
               ),
             )
             .returning();
-        }
-        if (page === undefined) return null;
-        if (!(await applyChanges(tx, userId, scriptId, input.changes, userId))) {
-          tx.rollback();
-        }
-        const pages = await tx
-          .select()
-          .from(assessmentScriptPages)
-          .where(
-            and(
-              eq(assessmentScriptPages.scriptId, scriptId),
-              eq(assessmentScriptPages.userId, userId),
-            ),
-          )
-          .orderBy(asc(assessmentScriptPages.position));
-        await replaceFlags(
-          tx,
-          userId,
-          scriptId,
-          ["reading", "photo", "page_order"],
-          input.flags(pages),
+          if (row === undefined) tx.rollback();
+          await storeImage(tx, userId, row!.id, page);
+          if (!(await settle(tx, userId, scriptId, input.changes, input.flags, userId))) {
+            tx.rollback();
+          }
+          return row!;
+        })
+        .catch(rolledBack(null));
+    },
+
+    /**
+     * Saves a reading, only if the page is still the pending upload it was
+     * read from (`since` is its updatedAt then), so a newer photo wins.
+     */
+    async saveReading(input: {
+      userId: string;
+      scriptId: string;
+      pageId: string;
+      since: Date;
+      reading: PageReading;
+      changes: PageChanges;
+      flags: (pages: PageRow[]) => ReviewFlag[];
+    }): Promise<boolean> {
+      const { userId, scriptId } = input;
+      return db
+        .transaction(async (tx) => {
+          const set =
+            "readError" in input.reading
+              ? { readError: input.reading.readError }
+              : { ...input.reading, readError: null };
+          const updated = await tx
+            .update(assessmentScriptPages)
+            .set({ ...set, updatedAt: new Date() })
+            .where(
+              and(
+                eq(assessmentScriptPages.id, input.pageId),
+                eq(assessmentScriptPages.scriptId, scriptId),
+                eq(assessmentScriptPages.userId, userId),
+                eq(assessmentScriptPages.status, "pending"),
+                eq(assessmentScriptPages.updatedAt, input.since),
+              ),
+            )
+            .returning({ id: assessmentScriptPages.id });
+          if (updated.length === 0) return false;
+          if (!(await settle(tx, userId, scriptId, input.changes, input.flags, null))) {
+            tx.rollback();
+          }
+          return true;
+        })
+        .catch(rolledBack(false));
+    },
+
+    async pageImage(
+      userId: string,
+      scriptId: string,
+      pageId: string,
+    ): Promise<{ mimeType: string; bytes: Uint8Array } | undefined> {
+      const [row] = await db
+        .select({ mimeType: assessmentPageImages.mimeType, bytes: assessmentPageImages.bytes })
+        .from(assessmentPageImages)
+        .innerJoin(assessmentScriptPages, eq(assessmentScriptPages.id, assessmentPageImages.pageId))
+        .where(
+          and(
+            eq(assessmentPageImages.pageId, pageId),
+            eq(assessmentPageImages.userId, userId),
+            eq(assessmentScriptPages.scriptId, scriptId),
+          ),
         );
-        return { page };
-      });
+      return row;
     },
 
     async removePage(input: {

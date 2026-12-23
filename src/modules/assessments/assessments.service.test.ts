@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../../core/errors.js";
 import { err, ok } from "../../core/result.js";
@@ -54,14 +55,32 @@ function setup(
     if (options.reply instanceof Error) throw options.reply;
     return { data: options.reply ?? markerReply } as never;
   });
+  // Background jobs (reading, marking) are collected so a test can wait for them.
+  const jobs: Promise<void>[] = [];
   const service = createAssessmentsService({
     repository: fake.repository,
     documents: { readDocument } as never,
     secondReader: { readSecondReading },
     gateway: { generateStructured } as never,
     quota: options.quota,
+    background: (job) => {
+      jobs.push(job());
+    },
   });
-  return { service, fake, generateStructured, readDocument };
+  const settle = async () => {
+    while (jobs.length > 0) await jobs.shift();
+  };
+  /** Uploads one photo, waits for its reading, and returns the page as read. */
+  const addRead = async (
+    userId: string,
+    id: string,
+    file: { bytes: Uint8Array; mimeType: string },
+  ) => {
+    const [page] = await service.addPage(userId, id, file);
+    await settle();
+    return (await service.get(userId, id)).pages.find((p) => p.id === page!.id)!;
+  };
+  return { service, fake, generateStructured, readDocument, settle, addRead };
 }
 
 const base = {
@@ -76,8 +95,8 @@ async function readyToMark(s: ReturnType<typeof setup>) {
     ...base,
     schemeAllocations: { "1": 4, "2": 6 },
   });
-  const p1 = await s.service.addPage("teacher-a", created.id, upload("Page 1\n1. x = 4"));
-  const p2 = await s.service.addPage("teacher-a", created.id, upload("Page 2\n2. y = 7"));
+  const p1 = await s.addRead("teacher-a", created.id, upload("Page 1\n1. x = 4"));
+  const p2 = await s.addRead("teacher-a", created.id, upload("Page 2\n2. y = 7"));
   await s.service.confirm("teacher-a", created.id, { pageOrder: [p1.id, p2.id] });
   return created.id;
 }
@@ -102,21 +121,26 @@ describe("assessments service", () => {
   it("reads pages twice, keeps an unreadable page, and lets it be replaced", async () => {
     const s = setup();
     const created = await s.service.create("teacher-a", base);
-    await s.service.addPage("teacher-a", created.id, upload("1. answer"));
-    const bad = await s.service.addPage("teacher-a", created.id, upload("UNREADABLE"));
-
+    await s.addRead("teacher-a", created.id, upload("1. answer"));
+    const [pending] = await s.service.addPage("teacher-a", created.id, upload("UNREADABLE"));
+    expect(pending).toMatchObject({ status: "pending", text: null });
+    await s.settle();
+    const bad = (await s.service.get("teacher-a", created.id)).pages[1]!;
     expect(bad).toMatchObject({ status: "unreadable", unreadableReason: "NO_READABLE_TEXT" });
     expect((await s.service.get("teacher-a", created.id)).state).toBe("ocr_failed");
 
-    const fixed = await s.service.replacePage("teacher-a", created.id, bad.id, upload("2. answer"));
-    expect(fixed).toMatchObject({ id: bad.id, status: "read", position: 2 });
-    expect((await s.service.get("teacher-a", created.id)).state).toBe("ocr_done");
+    const retry = await s.service.replacePage("teacher-a", created.id, bad.id, upload("2. answer"));
+    expect(retry).toMatchObject({ id: bad.id, status: "pending" });
+    await s.settle();
+    const view = await s.service.get("teacher-a", created.id);
+    expect(view.pages[1]).toMatchObject({ id: bad.id, status: "read", position: 2 });
+    expect(view.state).toBe("ocr_done");
   });
 
   it("flags a page the second reader read differently", async () => {
     const s = setup({ secondReading: "1. something else" });
     const created = await s.service.create("teacher-a", base);
-    await s.service.addPage("teacher-a", created.id, upload("1. answer"));
+    await s.addRead("teacher-a", created.id, upload("1. answer"));
     const view = await s.service.get("teacher-a", created.id);
     expect(view.flags.map((f) => f.kind)).toContain("reading_disagreement");
   });
@@ -124,8 +148,8 @@ describe("assessments service", () => {
   it("suggests a page order and applies the teacher's order on confirm", async () => {
     const s = setup();
     const created = await s.service.create("teacher-a", base);
-    const a = await s.service.addPage("teacher-a", created.id, upload("Page 2\n2. b"));
-    const b = await s.service.addPage("teacher-a", created.id, upload("Page 1\n1. a"));
+    const a = await s.addRead("teacher-a", created.id, upload("Page 2\n2. b"));
+    const b = await s.addRead("teacher-a", created.id, upload("Page 1\n1. a"));
     const before = await s.service.get("teacher-a", created.id);
     expect(before.pageOrder).toEqual({ inOrder: false, suggestedOrder: [b.id, a.id] });
 
@@ -142,8 +166,8 @@ describe("assessments service", () => {
   it("refuses to confirm with pages missing from the order", async () => {
     const s = setup();
     const created = await s.service.create("teacher-a", base);
-    const a = await s.service.addPage("teacher-a", created.id, upload("1. a"));
-    await s.service.addPage("teacher-a", created.id, upload("2. b"));
+    const a = await s.addRead("teacher-a", created.id, upload("1. a"));
+    await s.addRead("teacher-a", created.id, upload("2. b"));
     await expect(
       s.service.confirm("teacher-a", created.id, { pageOrder: [a.id] }),
     ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
@@ -152,9 +176,12 @@ describe("assessments service", () => {
   it("marks a confirmed script with checked totals and the scheme's allocations", async () => {
     const s = setup();
     const id = await readyToMark(s);
-    const marked = await s.service.mark("teacher-a", id);
+    expect((await s.service.mark("teacher-a", id)).state).toBe("marking");
+    await s.settle();
+    const marked = await s.service.get("teacher-a", id);
 
     expect(marked.state).toBe("marked");
+    expect(marked.markingError).toBeNull();
     expect(marked.marking).toMatchObject({ total: 8, maxTotal: 10, grade: "A" });
     expect(marked.flags.map((f) => f.kind)).toContain("total_mismatch");
     const prompt = JSON.stringify((s.generateStructured.mock.calls[0] as unknown[])[2]);
@@ -169,12 +196,13 @@ describe("assessments service", () => {
       quota: { reserve: async () => ({ commit, release }) },
     });
     const id = await readyToMark(s);
-    await expect(s.service.mark("teacher-a", id)).rejects.toMatchObject({
-      code: "PROVIDER_UNAVAILABLE",
-    });
+    expect((await s.service.mark("teacher-a", id)).state).toBe("marking");
+    await s.settle();
     expect(release).toHaveBeenCalledOnce();
     expect(commit).not.toHaveBeenCalled();
-    expect((await s.service.get("teacher-a", id)).state).toBe("teacher_checked");
+    const view = await s.service.get("teacher-a", id);
+    expect(view.state).toBe("teacher_checked");
+    expect(view.markingError).toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
   });
 
   it("refuses marking with no allowance left", async () => {
@@ -188,6 +216,7 @@ describe("assessments service", () => {
     const s = setup();
     const id = await readyToMark(s);
     await s.service.mark("teacher-a", id);
+    await s.settle();
 
     await expect(s.service.release("teacher-a", id)).rejects.toMatchObject({ code: "CONFLICT" });
 
@@ -216,6 +245,7 @@ describe("assessments service", () => {
     const s = setup();
     const id = await readyToMark(s);
     await s.service.mark("teacher-a", id);
+    await s.settle();
     const view = await s.service.setHumanMarks("teacher-a", id, {
       examiner: "Head of maths",
       total: 7,
@@ -241,6 +271,70 @@ describe("assessments service", () => {
     await expect(
       s.service.addPage("teacher-b", created.id, { bytes: JPEG, mimeType: "image/jpeg" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(await s.service.list("teacher-b")).toEqual([]);
+    expect(await s.service.list("teacher-b", { limit: 20 })).toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    await expect(s.service.pageImage("teacher-b", created.id, created.id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("splits a PDF into one pending page per PDF page and serves each page's file", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < 3; i += 1) doc.addPage([300, 400]);
+    const pages = await s.service.addPage("teacher-a", created.id, {
+      bytes: await doc.save(),
+      mimeType: "application/pdf",
+    });
+    expect(pages.map((p) => [p.position, p.sourcePage, p.status])).toEqual([
+      [1, 1, "pending"],
+      [2, 2, "pending"],
+      [3, 3, "pending"],
+    ]);
+    const image = await s.service.pageImage("teacher-a", created.id, pages[1]!.id);
+    expect(image.mimeType).toBe("application/pdf");
+    expect((await PDFDocument.load(image.bytes)).getPageCount()).toBe(1);
+  });
+
+  it("refuses a PDF over 20 pages, and a multi-page PDF as a replacement", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < 21; i += 1) doc.addPage([300, 400]);
+    const long = { bytes: await doc.save(), mimeType: "application/pdf" };
+    await expect(s.service.addPage("teacher-a", created.id, long)).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+    });
+    const page = await s.addRead("teacher-a", created.id, upload("1. a"));
+    await expect(
+      s.service.replacePage("teacher-a", created.id, page.id, long),
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  it("keeps a page pending with readError when every reader fails", async () => {
+    const s = setup();
+    s.readDocument.mockResolvedValueOnce(err(new AppError("PROVIDER_UNAVAILABLE")) as never);
+    const created = await s.service.create("teacher-a", base);
+    const page = await s.addRead("teacher-a", created.id, upload("1. a"));
+    expect(page).toMatchObject({ status: "pending", readError: { code: "PROVIDER_UNAVAILABLE" } });
+    expect((await s.service.get("teacher-a", created.id)).state).toBe("ocr_pending");
+  });
+
+  it("lists scripts newest first, a page at a time, filtered by state", async () => {
+    const s = setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) ids.push((await s.service.create("teacher-a", base)).id);
+    const first = await s.service.list("teacher-a", { limit: 2 });
+    expect(first.items.map((i) => i.id)).toEqual([ids[2], ids[1]]);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await s.service.list("teacher-a", { limit: 2, cursor: first.nextCursor! });
+    expect(second).toMatchObject({ items: [{ id: ids[0] }], nextCursor: null });
+    expect((await s.service.list("teacher-a", { limit: 20, state: "marked" })).items).toEqual([]);
+    await expect(
+      s.service.list("teacher-a", { limit: 20, cursor: "not-a-cursor" }),
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 });
