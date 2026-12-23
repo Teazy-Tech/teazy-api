@@ -69,6 +69,8 @@ export interface AssessmentsServiceDeps {
    */
   background?: (job: () => Promise<void>) => void;
   onError?: (error: unknown) => void;
+  /** The clock for spotting interrupted jobs; tests move it forward. */
+  now?: () => Date;
 }
 
 function jobError(cause: unknown, message: string): JobError {
@@ -164,6 +166,13 @@ const conflict = (message: string, state: string) =>
   new AppError("CONFLICT", { message, details: { state } });
 
 const BEFORE_CONFIRM: ScriptState[] = ["uploaded", "ocr_pending", "ocr_failed", "ocr_done"];
+
+/**
+ * A reading or a marking with no news for this long was cut off, for example
+ * by a restart. It matches the 15-minute life of a quota reservation, so an
+ * interrupted marking's reservation has lapsed and it uses no quota.
+ */
+export const JOB_STALE_MS = 15 * 60 * 1000;
 
 /** The events that take a script from `state` to the state its pages call for. */
 export function pageEvents(state: ScriptState, pages: Pick<PageRow, "status">[]): StateChange[] {
@@ -329,6 +338,7 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
   const { repository, documents, secondReader, gateway } = deps;
   const quota = deps.quota ?? unlimitedMarking;
   const onError = deps.onError ?? (() => undefined);
+  const now = deps.now ?? (() => new Date());
   const background =
     deps.background ??
     ((job: () => Promise<void>) => {
@@ -339,7 +349,48 @@ export function createAssessmentsService(deps: AssessmentsServiceDeps) {
   async function load(userId: string, id: string): Promise<ScriptRow> {
     const script = await repository.findScript(userId, id);
     if (script === undefined) throw notFound();
-    return script;
+    if (!(await recoverInterrupted(userId, script))) return script;
+    const recovered = await repository.findScript(userId, id);
+    if (recovered === undefined) throw notFound();
+    return recovered;
+  }
+
+  /**
+   * Ends jobs that were cut off (a restart, a crash) so the teacher can retry:
+   * a page left pending gets readError, and a script left in `marking` goes
+   * back to `teacher_checked` with markingError. True when anything changed.
+   */
+  async function recoverInterrupted(userId: string, script: ScriptRow): Promise<boolean> {
+    const before = new Date(now().getTime() - JOB_STALE_MS);
+    const state = script.state as ScriptState;
+    if (state === "marking") {
+      if (script.updatedAt >= before) return false;
+      return repository.changeState({
+        userId,
+        scriptId: script.id,
+        changes: [step("marking", "MARKING_FAILED")],
+        actorId: null,
+        set: {
+          markingError: {
+            code: "INTERNAL",
+            message: "Marking was interrupted. Please mark the script again.",
+            at: now().toISOString(),
+          },
+        },
+      });
+    }
+    if (!BEFORE_CONFIRM.includes(state)) return false;
+    const failed = await repository.failStalePages({
+      userId,
+      scriptId: script.id,
+      before,
+      error: {
+        code: "INTERNAL",
+        message: "Reading this page was interrupted. Retry it with the same or a new photo.",
+        at: now().toISOString(),
+      },
+    });
+    return failed > 0;
   }
 
   async function view(userId: string, id: string): Promise<Assessment> {

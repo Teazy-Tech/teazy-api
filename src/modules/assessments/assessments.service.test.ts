@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../../core/errors.js";
 import { err, ok } from "../../core/result.js";
 import { createFakeAssessmentsRepository } from "./assessments.fakeRepository.js";
-import { createAssessmentsService, pageEvents, type MarkingQuota } from "./assessments.service.js";
+import {
+  createAssessmentsService,
+  JOB_STALE_MS,
+  pageEvents,
+  type MarkingQuota,
+} from "./assessments.service.js";
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 const upload = (text: string) => ({
@@ -57,6 +62,8 @@ function setup(
   });
   // Background jobs (reading, marking) are collected so a test can wait for them.
   const jobs: Promise<void>[] = [];
+  // `crash` drops background jobs, as a restart would; `later` moves the clock on.
+  const sim = { crash: false, laterMs: 0 };
   const service = createAssessmentsService({
     repository: fake.repository,
     documents: { readDocument } as never,
@@ -64,8 +71,9 @@ function setup(
     gateway: { generateStructured } as never,
     quota: options.quota,
     background: (job) => {
-      jobs.push(job());
+      if (!sim.crash) jobs.push(job());
     },
+    now: () => new Date(Date.now() + sim.laterMs),
   });
   const settle = async () => {
     while (jobs.length > 0) await jobs.shift();
@@ -80,7 +88,7 @@ function setup(
     await settle();
     return (await service.get(userId, id)).pages.find((p) => p.id === page!.id)!;
   };
-  return { service, fake, generateStructured, readDocument, settle, addRead };
+  return { service, fake, generateStructured, readDocument, settle, addRead, sim };
 }
 
 const base = {
@@ -321,6 +329,57 @@ describe("assessments service", () => {
     const page = await s.addRead("teacher-a", created.id, upload("1. a"));
     expect(page).toMatchObject({ status: "pending", readError: { code: "PROVIDER_UNAVAILABLE" } });
     expect((await s.service.get("teacher-a", created.id)).state).toBe("ocr_pending");
+  });
+
+  it("lets a page whose reading was cut off be retried", async () => {
+    const s = setup();
+    const created = await s.service.create("teacher-a", base);
+    s.sim.crash = true;
+    const [page] = await s.service.addPage("teacher-a", created.id, upload("1. a"));
+
+    // Still within the window: the reading may yet arrive.
+    expect((await s.service.get("teacher-a", created.id)).pages[0]?.readError).toBeNull();
+
+    s.sim.laterMs = JOB_STALE_MS + 60_000;
+    const view = await s.service.get("teacher-a", created.id);
+    expect(view.pages[0]).toMatchObject({
+      id: page!.id,
+      status: "pending",
+      readError: { code: "INTERNAL" },
+    });
+
+    s.sim.crash = false;
+    s.sim.laterMs = 0;
+    await s.service.replacePage("teacher-a", created.id, page!.id, upload("1. a"));
+    await s.settle();
+    const fixed = await s.service.get("teacher-a", created.id);
+    expect(fixed.pages[0]).toMatchObject({ status: "read", readError: null });
+    expect(fixed.state).toBe("ocr_done");
+  });
+
+  it("returns a script whose marking was cut off to teacher_checked, using no quota", async () => {
+    const commit = vi.fn(async () => undefined);
+    const s = setup({
+      quota: { reserve: async () => ({ commit, release: async () => undefined }) },
+    });
+    const id = await readyToMark(s);
+    s.sim.crash = true;
+    expect((await s.service.mark("teacher-a", id)).state).toBe("marking");
+    expect((await s.service.get("teacher-a", id)).state).toBe("marking");
+
+    s.sim.laterMs = JOB_STALE_MS + 60_000;
+    const view = await s.service.get("teacher-a", id);
+    expect(view.state).toBe("teacher_checked");
+    expect(view.markingError).toMatchObject({ code: "INTERNAL" });
+    expect(commit).not.toHaveBeenCalled();
+
+    s.sim.crash = false;
+    s.sim.laterMs = 0;
+    await s.service.mark("teacher-a", id);
+    await s.settle();
+    const marked = await s.service.get("teacher-a", id);
+    expect(marked.state).toBe("marked");
+    expect(marked.markingError).toBeNull();
   });
 
   it("lists scripts newest first, a page at a time, filtered by state", async () => {

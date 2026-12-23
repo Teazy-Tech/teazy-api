@@ -433,6 +433,32 @@ export function createAssessmentsRepository(db: Database) {
         .catch(rolledBack(false));
     },
 
+    /**
+     * Marks pages still pending since before `before`, with no error yet, as
+     * failed readings. Returns how many. The page stays pending for a retry.
+     */
+    async failStalePages(input: {
+      userId: string;
+      scriptId: string;
+      before: Date;
+      error: JobError;
+    }): Promise<number> {
+      const rows = await db
+        .update(assessmentScriptPages)
+        .set({ readError: input.error })
+        .where(
+          and(
+            eq(assessmentScriptPages.scriptId, input.scriptId),
+            eq(assessmentScriptPages.userId, input.userId),
+            eq(assessmentScriptPages.status, "pending"),
+            isNull(assessmentScriptPages.readError),
+            lt(assessmentScriptPages.updatedAt, input.before),
+          ),
+        )
+        .returning({ id: assessmentScriptPages.id });
+      return rows.length;
+    },
+
     async pageImage(
       userId: string,
       scriptId: string,

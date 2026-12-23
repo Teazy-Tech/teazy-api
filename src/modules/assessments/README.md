@@ -69,7 +69,7 @@ Two readings per page, and marking a long script, take longer than the 30-second
 
 A failed marking uses no quota.
 
-The jobs run in the API process after the response. Pages are read one after another, and a reading is saved only if the page is still the upload it was read from, so a newer photo always wins. If the process restarts mid-job, a page stays `pending` (retry it with `PUT`) and a script can stay in `marking`; recovering stuck scripts is a follow-up.
+The jobs run in the API process after the response. Pages are read one after another, and a reading is saved only if the page is still the upload it was read from, so a newer photo always wins. A job with no news for 15 minutes (`JOB_STALE_MS`) counts as cut off, for example by a restart. The next time the script is opened (`GET /assessments/{id}` or any action on it), a page still `pending` gets `readError` (code `INTERNAL`) and can be retried with `PUT`, and a script still in `marking` goes back to `teacher_checked` with `markingError`, ready to be marked again. 15 minutes is also how long a quota reservation lives, so an interrupted marking uses no quota. A reading or marking that finishes after that is not saved over the newer state.
 
 ## Page images
 

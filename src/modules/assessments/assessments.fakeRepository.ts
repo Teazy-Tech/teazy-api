@@ -22,7 +22,7 @@ export function createFakeAssessmentsRepository() {
   const reviews: ReviewRow[] = [];
   const human = new Map<string, HumanMarksRow>();
   const images = new Map<string, { userId: string; mimeType: string; bytes: Uint8Array }>();
-  let clock = Date.parse("2026-12-20T09:00:00Z");
+  let clock = Date.now();
   const tick = () => new Date((clock += 1000));
   const transitions: (StateChange & { scriptId: string; actorId: string | null })[] = [];
 
@@ -225,6 +225,16 @@ export function createFakeAssessmentsRepository() {
       apply(userId, scriptId, input.changes(script.state, all), null);
       setFlags(userId, scriptId, ["reading", "photo", "page_order"], input.flags(all));
       return true;
+    },
+    async failStalePages(input) {
+      const stale = scriptPages(input.userId, input.scriptId).filter(
+        (p) =>
+          p.status === "pending" &&
+          p.readError === null &&
+          p.updatedAt.getTime() < input.before.getTime(),
+      );
+      for (const page of stale) page.readError = input.error;
+      return stale.length;
     },
     async pageImage(userId, scriptId, pageId) {
       const page = scriptPages(userId, scriptId).find((p) => p.id === pageId);
