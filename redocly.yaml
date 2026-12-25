@@ -1,0 +1,6 @@
+# `workspace` adds a new enum value and widens item ids from UUID to opaque
+# job ids (video rows). Redocly classifies both as major, but they are
+# intentional additive changes for the web contract.
+diff:
+  enum-values-added: minor
+  schema-constraint-changed: minor

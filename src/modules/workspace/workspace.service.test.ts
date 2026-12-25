@@ -5,6 +5,7 @@ import { createWorkspaceService } from "./workspace.service.js";
 
 const item: WorkspaceItem = {
   kind: "lesson",
+  type: "lesson",
   id: "11111111-1111-4111-8111-111111111111",
   title: "Fractions",
   curriculum: "nigeria-nerdc",
@@ -34,6 +35,7 @@ describe("workspace service", () => {
     expect(page.items).toEqual([
       {
         kind: "lesson",
+        type: "lesson",
         id: item.id,
         title: "Fractions",
         curriculum: "nigeria-nerdc",
