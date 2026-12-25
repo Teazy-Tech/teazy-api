@@ -15,6 +15,7 @@ const profile: Profile = {
 function fakeRepository(overrides: Partial<MeRepository> = {}): MeRepository {
   const base: MeRepository = {
     findProfile: async () => profile,
+    createProfile: vi.fn(async () => profile),
     findRoles: async () => [{ role: "user" as const }],
     updateProfile: vi.fn(async (_userId: string, patch: { displayName?: string }) => ({
       ...profile,
@@ -56,14 +57,26 @@ describe("me service", () => {
     });
   });
 
-  it("throws NOT_FOUND when the profile does not exist", async () => {
+  it("creates a default profile on first read when the row is missing", async () => {
+    const createProfile = vi.fn(async () => ({ ...profile, displayName: null }));
     const service = createMeService({
-      repository: fakeRepository({ findProfile: async () => undefined }),
+      repository: fakeRepository({
+        findProfile: async () => undefined,
+        createProfile,
+      }),
     });
 
-    await expect(service.getProfile({ userId: "missing" })).rejects.toMatchObject({
-      code: "NOT_FOUND",
+    await expect(
+      service.getProfile({ userId: "user-1", email: "ada@example.com" }),
+    ).resolves.toEqual({
+      id: "user-1",
+      email: "ada@example.com",
+      displayName: null,
+      role: "user",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-02T00:00:00.000Z",
     });
+    expect(createProfile).toHaveBeenCalledWith("user-1");
   });
 
   it("updates only displayName and returns the refreshed profile", async () => {

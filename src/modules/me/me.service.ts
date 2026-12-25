@@ -49,10 +49,12 @@ export function createMeService({ repository }: { repository: MeRepository }): M
 
   return {
     async getProfile(actor) {
-      const profile = await repository.findProfile(actor.userId);
+      let profile = await repository.findProfile(actor.userId);
 
       if (profile === undefined) {
-        throw new AppError("NOT_FOUND", { message: "Profile not found." });
+        // The Account page reads /me on load; a missing row (signup before
+        // the legacy trigger, imported user) should not return a 404.
+        profile = await repository.createProfile(actor.userId);
       }
 
       return toProfile(profile, actor);

@@ -1291,6 +1291,15 @@
           "name": {
             "type": "string"
           },
+          "country": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "terminology": {
+            "$ref": "#/components/schemas/CurriculumTerminology"
+          },
           "classLevels": {
             "type": "array",
             "items": {
@@ -1301,14 +1310,46 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Canonical subject names for the whole curriculum. Names are the stable identifier used by lessons and workspace filters."
+          },
+          "subjectsByClassLevel": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Subjects taught at each class level from classLevels, keyed by the exact class label."
           }
         },
         "required": [
           "id",
           "name",
+          "country",
+          "flag",
+          "terminology",
           "classLevels",
-          "subjects"
+          "subjects",
+          "subjectsByClassLevel"
+        ]
+      },
+      "CurriculumTerminology": {
+        "type": "object",
+        "properties": {
+          "exam": {
+            "type": "string",
+            "description": "Wording for an exam, e.g. \"Examination\" or \"Assessment\"."
+          },
+          "class": {
+            "type": "string",
+            "description": "Wording for a class, e.g. \"Class\" or \"Grade\"."
+          }
+        },
+        "required": [
+          "exam",
+          "class"
         ]
       },
       "DocumentMimeType": {
@@ -3880,11 +3921,11 @@
         "tags": [
           "curriculum"
         ],
-        "summary": "List curricula, each with its single class list.",
+        "summary": "List curricula with country, flag, terminology and subjects per class level.",
         "security": [],
         "responses": {
           "200": {
-            "description": "All curricula.",
+            "description": "All curricula. Responses are public and cached for one hour.",
             "content": {
               "application/json": {
                 "schema": {
