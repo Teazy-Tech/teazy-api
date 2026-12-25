@@ -72,15 +72,24 @@ JWKS. Production uses the default `authenticate()`.
 - `PATCH /me` — updates `displayName` (the only field in the contract).
 - The email is read from the verified JWT because `auth.users` is modelled by
   id only; the profile row is still scoped by the token subject.
-- Missing profile → `NOT_FOUND`; missing/invalid token → `UNAUTHENTICATED`.
+- Missing profile on `GET /me` is created with defaults (legacy signup trigger
+  may not have run), so the Account page never starts on a 404. `PATCH /me`
+  still returns `NOT_FOUND` if the row is missing; missing/invalid token →
+  `UNAUTHENTICATED`.
 
 ### `curriculum` (public)
 
-- `GET /curricula` — every curriculum with **one class list** (`classLevels`)
-  and its subjects.
+- `GET /curricula` — every curriculum with `country`, `flag`, form
+  `terminology` (`exam`, `class`), **one class list** (`classLevels`), flat
+  `subjects`, and `subjectsByClassLevel` keyed by each class label.
+- Subject names are the canonical/stable identifier used by lessons and
+  workspace filters. Renaming a subject is a breaking data migration.
 - Data is seeded by migration `0001_api06_curricula.sql` from the legacy
   `src/lib/curricula.ts` plus the LessonForm lists. Class labels were merged and
-  normalised (`SSS 2` → `SS 2`) so each curriculum has a single canonical list.
+  normalised (`SSS 2` → `SS 2`) so each curriculum has a single canonical list;
+  migration `0005_api06_curriculum_details.sql` adds the per-class subsets
+  derived from the legacy subject levels.
+- Responses set `Cache-Control: public, max-age=3600`.
 - Read-only: no writes are exposed.
 
 ### `lessons` (authenticated, AI-10)
