@@ -4,11 +4,13 @@ import { err, ok, type Result } from "../../core/result.js";
 import { createAiGateway, type AiGateway } from "../../ai/gateway.js";
 import {
   buildOcrRequest,
+  buildSecondReadingRequest,
   countPdfPages,
   MAX_PDF_PAGES,
   OCR_PROMPT_VERSION,
   ocrMediaPart,
   readOcrText,
+  SECOND_READING_PROMPT_VERSION,
   type OcrMediaFailure,
   type OcrMimeType,
 } from "../../ai/ocr.js";
@@ -122,6 +124,39 @@ export function createDocumentsService({ gateway }: DocumentsServiceDeps): Docum
         characters: read.text.length,
         pageCount,
       });
+    },
+  };
+}
+
+/**
+ * The second, independent reading of one page (AI-14 marker spec). It never
+ * fails the caller: an unusable file, a provider failure or an unreadable
+ * reply all return null, and the first reading goes on alone.
+ */
+export interface SecondReader {
+  readSecondReading(
+    userId: string,
+    upload: UploadedDocument,
+    options?: ReadOptions,
+  ): Promise<string | null>;
+}
+
+export function createSecondReader({ gateway }: DocumentsServiceDeps): SecondReader {
+  return {
+    async readSecondReading(userId, upload, options = {}) {
+      const media = ocrMediaPart(upload.bytes, upload.mimeType);
+      if (!media.ok) return null;
+      try {
+        const result = await gateway.generate(
+          "ocr-second-reading",
+          buildSecondReadingRequest(media.part),
+          { promptVersion: SECOND_READING_PROMPT_VERSION, userId, signal: options.signal },
+        );
+        const read = readOcrText(result.text);
+        return read.readable ? read.text : null;
+      } catch {
+        return null;
+      }
     },
   };
 }

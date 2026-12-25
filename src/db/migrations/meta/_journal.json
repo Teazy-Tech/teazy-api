@@ -43,6 +43,13 @@
       "when": 1797952290365,
       "tag": "0005_api06_curriculum_details",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798199937098,
+      "tag": "0006_ai14_assessment_scripts",
+      "breakpoints": true
     }
   ]
 }

@@ -51,3 +51,9 @@ All legacy calls go through one third-party OpenAI-compatible gateway with a sin
 ## Eval cases
 
 Synthetic input cases for each task are in `src/ai/evals/cases/<task>.jsonl` (see `src/ai/evals/cases/README.md`). They contain no real student or teacher names and still need a teacher's review before AI-04 uses them as a baseline.
+
+## New prompts (no legacy function)
+
+| Task                 | Prompt file                | Output shape                                                                          | Owner module          |
+| -------------------- | -------------------------- | ------------------------------------------------------------------------------------- | --------------------- |
+| `ocr-second-reading` | `ocr-second-reading/v1.md` | Plain text, line breaks and indentation kept; `[UNREADABLE]` when nothing can be read | `assessments` (AI-14) |

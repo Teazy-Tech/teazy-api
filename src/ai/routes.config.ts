@@ -75,6 +75,17 @@ export const AI_ROUTES = {
     maxOutputTokens: 4096,
     timeoutMs: 60_000,
   },
+  /**
+   * The second, independent reading of each script page (AI-14). It runs on a
+   * different model from `ocr-handwriting` so the two readings can disagree;
+   * where they do, the teacher is asked to check. It assigns no marks.
+   */
+  "ocr-second-reading": {
+    primary: GEMINI_FLASH,
+    fallback: OPENAI_MAIN,
+    maxOutputTokens: 4096,
+    timeoutMs: 60_000,
+  },
   "assess-script": {
     primary: GEMINI_FLASH,
     fallback: OPENAI_MAIN,
