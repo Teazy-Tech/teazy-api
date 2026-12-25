@@ -1,6 +1,6 @@
 import { AppError } from "../../core/errors.js";
 import type { WorkspaceItem, WorkspaceRepository } from "./workspace.repository.js";
-import type { WorkspaceCursor, WorkspaceKind } from "./workspace.types.js";
+import type { WorkspaceCursor, WorkspaceKind, WorkspaceType } from "./workspace.types.js";
 
 /** Verified identity handed from the controller; never taken from the body. */
 export interface WorkspaceActor {
@@ -9,6 +9,7 @@ export interface WorkspaceActor {
 
 export interface WorkspaceItemDto {
   kind: WorkspaceKind;
+  type: WorkspaceType;
   id: string;
   title: string;
   curriculum: string | null;
@@ -80,6 +81,7 @@ export function createWorkspaceService({
 function toDto(item: WorkspaceItem): WorkspaceItemDto {
   return {
     kind: item.kind,
+    type: item.type,
     id: item.id,
     title: item.title,
     curriculum: item.curriculum,

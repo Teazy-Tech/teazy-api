@@ -15,6 +15,7 @@ import {
   savedQuizzes,
   savedResources,
   usersInAuth,
+  videoJobs,
 } from "../../src/db/schema/index.js";
 import { authenticate } from "../../src/middleware/authenticate.js";
 import { createWorkspaceModule } from "../../src/modules/workspace/index.js";
@@ -33,6 +34,13 @@ const ids = {
   aScheme: randomUUID(),
   bLesson: randomUUID(),
   bQuiz: randomUUID(),
+  cWorksheet: randomUUID(),
+  cSlides: randomUUID(),
+  cRubric: randomUUID(),
+  cSimplification: randomUUID(),
+  cVideo: "video-job-c-1",
+  cUnsavedVideo: "video-job-c-2",
+  bVideo: "video-job-b-1",
 };
 
 interface Seed {
@@ -41,6 +49,7 @@ interface Seed {
 
 let userA: Seed;
 let userB: Seed;
+let userC: Seed;
 
 function at(minute: number): Date {
   return new Date(`2026-12-10T10:${String(minute).padStart(2, "0")}:00.000Z`);
@@ -50,7 +59,7 @@ beforeAll(async () => {
   container = await new PostgreSqlContainer("postgres:17-alpine").start();
   connection = createDb(container.getConnectionUri());
   await migrate(connection.db, { migrationsFolder });
-  ({ userA, userB } = await seed());
+  ({ userA, userB, userC } = await seed());
 }, 120_000);
 
 afterAll(async () => {
@@ -64,9 +73,10 @@ async function createUser(): Promise<string> {
   return id;
 }
 
-async function seed(): Promise<{ userA: Seed; userB: Seed }> {
+async function seed(): Promise<{ userA: Seed; userB: Seed; userC: Seed }> {
   const aId = await createUser();
   const bId = await createUser();
+  const cId = await createUser();
 
   await connection.db.insert(savedLessons).values([
     {
@@ -140,7 +150,68 @@ async function seed(): Promise<{ userA: Seed; userB: Seed }> {
     createdAt: at(4),
   });
 
-  return { userA: { userId: aId }, userB: { userId: bId } };
+  await connection.db.insert(savedResources).values([
+    {
+      id: ids.cWorksheet,
+      userId: cId,
+      kind: "worksheet",
+      title: "C worksheet",
+      createdAt: at(10),
+    },
+    {
+      id: ids.cSlides,
+      userId: cId,
+      kind: "slides",
+      title: "C slides",
+      createdAt: at(11),
+    },
+    {
+      id: ids.cRubric,
+      userId: cId,
+      kind: "rubric",
+      title: "C rubric",
+      createdAt: at(12),
+    },
+    {
+      id: ids.cSimplification,
+      userId: cId,
+      kind: "simplification",
+      title: "C simplified text",
+      createdAt: at(13),
+    },
+  ]);
+
+  await connection.db.insert(videoJobs).values([
+    {
+      id: ids.cVideo,
+      userId: cId,
+      status: "completed",
+      storagePath: "lessons/c/video.mp4",
+      title: "C saved video",
+      saved: true,
+      createdAt: at(14),
+    },
+    {
+      id: ids.cUnsavedVideo,
+      userId: cId,
+      status: "completed",
+      storagePath: "lessons/c/unsaved.mp4",
+      title: "C unsaved video",
+      saved: false,
+      createdAt: at(15),
+    },
+    {
+      id: ids.bVideo,
+      userId: bId,
+      status: "completed",
+      storagePath: "lessons/b/video.mp4",
+      title: "Bob's video",
+      saved: true,
+      createdAt: at(16),
+    },
+  ]);
+
+  return { userA: { userId: aId }, userB: { userId: bId }, userC: { userId: cId } };
 }
 
 function appFor(userId: string) {
@@ -173,6 +244,13 @@ describe("API-10 workspace isolation against Postgres", () => {
       "quiz",
       "lesson",
     ]);
+    expect(items.map((item) => item.type)).toEqual([
+      "marking-scheme",
+      "worksheet",
+      "assessment",
+      "quiz",
+      "lesson",
+    ]);
     expect(items.map((item) => item.id)).toEqual([
       ids.aScheme,
       ids.aResource,
@@ -192,6 +270,7 @@ describe("API-10 workspace isolation against Postgres", () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.id).toBe(ids.aLesson);
     expect(items[0]?.kind).toBe("lesson");
+    expect(items[0]?.type).toBe("lesson");
   });
 
   it("filters by curriculum, class and subject", async () => {
@@ -282,11 +361,75 @@ describe("API-10 workspace isolation against Postgres", () => {
 
   it("rejects an unknown kind on delete", async () => {
     const res = await withToken(
-      request(appFor(userA.userId)).delete(`/api/v1/workspace/video/${randomUUID()}`),
+      request(appFor(userA.userId)).delete(`/api/v1/workspace/unknown/${randomUUID()}`),
     );
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("VALIDATION_FAILED");
+  });
+
+  it("distinguishes resource types and includes saved videos and simplifications", async () => {
+    const res = await withToken(request(appFor(userC.userId)).get("/api/v1/workspace"));
+
+    expect(res.status).toBe(200);
+    const items = res.body.data as WorkspaceItemDto[];
+    expect(items.map((item) => [item.type, item.kind])).toEqual([
+      ["video", "video"],
+      ["simplification", "resource"],
+      ["rubric", "resource"],
+      ["slides", "resource"],
+      ["worksheet", "resource"],
+    ]);
+    expect(items.map((item) => item.id)).toEqual([
+      ids.cVideo,
+      ids.cSimplification,
+      ids.cRubric,
+      ids.cSlides,
+      ids.cWorksheet,
+    ]);
+    expect(items.some((item) => item.id === ids.cUnsavedVideo)).toBe(false);
+    expect(items.some((item) => item.id === ids.bVideo)).toBe(false);
+  });
+
+  it("filters the mixed list by video kind", async () => {
+    const res = await withToken(request(appFor(userC.userId)).get("/api/v1/workspace?kind=video"));
+
+    expect(res.status).toBe(200);
+    const items = res.body.data as WorkspaceItemDto[];
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "video",
+      type: "video",
+      id: ids.cVideo,
+      title: "C saved video",
+    });
+  });
+
+  it("deletes a video owned by user C by its job id", async () => {
+    const res = await withToken(
+      request(appFor(userC.userId)).delete(`/api/v1/workspace/video/${ids.cVideo}`),
+    );
+
+    expect(res.status).toBe(204);
+
+    const row = await connection.db.query.videoJobs.findFirst({
+      where: eq(videoJobs.id, ids.cVideo),
+    });
+    expect(row).toBeUndefined();
+  });
+
+  it("cannot delete another user's video", async () => {
+    const res = await withToken(
+      request(appFor(userC.userId)).delete(`/api/v1/workspace/video/${ids.bVideo}`),
+    );
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe("NOT_FOUND");
+
+    const stillThere = await connection.db.query.videoJobs.findFirst({
+      where: eq(videoJobs.id, ids.bVideo),
+    });
+    expect(stillThere).toBeDefined();
   });
 
   it("returns 401 without a token", async () => {

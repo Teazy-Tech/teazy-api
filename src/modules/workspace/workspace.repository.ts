@@ -7,11 +7,13 @@ import {
   savedMarkingSchemes,
   savedQuizzes,
   savedResources,
+  videoJobs,
 } from "../../db/schema/index.js";
-import type { WorkspaceCursor, WorkspaceKind } from "./workspace.types.js";
+import type { WorkspaceCursor, WorkspaceKind, WorkspaceType } from "./workspace.types.js";
 
 export interface WorkspaceItem {
   kind: WorkspaceKind;
+  type: WorkspaceType;
   id: string;
   title: string;
   curriculum: string | null;
@@ -80,7 +82,7 @@ export function createWorkspaceRepository(db: Database) {
       .orderBy(desc(savedLessons.createdAt), desc(savedLessons.id))
       .limit(take);
 
-    return rows.map((row) => ({ kind: "lesson", ...row }));
+    return rows.map((row) => ({ kind: "lesson", type: "lesson", ...row }));
   }
 
   async function listQuizzes(query: WorkspaceQuery, take: number): Promise<WorkspaceItem[]> {
@@ -117,7 +119,7 @@ export function createWorkspaceRepository(db: Database) {
       .orderBy(desc(savedQuizzes.createdAt), desc(savedQuizzes.id))
       .limit(take);
 
-    return rows.map((row) => ({ kind: "quiz", ...row }));
+    return rows.map((row) => ({ kind: "quiz", type: "quiz", ...row }));
   }
 
   async function listAssessments(query: WorkspaceQuery, take: number): Promise<WorkspaceItem[]> {
@@ -153,7 +155,7 @@ export function createWorkspaceRepository(db: Database) {
       .orderBy(desc(savedAssessments.createdAt), desc(savedAssessments.id))
       .limit(take);
 
-    return rows.map((row) => ({ kind: "assessment", ...row }));
+    return rows.map((row) => ({ kind: "assessment", type: "assessment", ...row }));
   }
 
   async function listResources(query: WorkspaceQuery, take: number): Promise<WorkspaceItem[]> {
@@ -170,6 +172,7 @@ export function createWorkspaceRepository(db: Database) {
     const rows = await db
       .select({
         id: savedResources.id,
+        resourceKind: savedResources.kind,
         title: savedResources.title,
         createdAt: savedResources.createdAt,
         updatedAt: savedResources.updatedAt,
@@ -187,6 +190,7 @@ export function createWorkspaceRepository(db: Database) {
 
     return rows.map((row) => ({
       kind: "resource",
+      type: resourceType(row.resourceKind),
       id: row.id,
       title: row.title,
       curriculum: null,
@@ -224,10 +228,54 @@ export function createWorkspaceRepository(db: Database) {
 
     return rows.map((row) => ({
       kind: "marking-scheme",
+      type: "marking-scheme",
       id: row.id,
       title: row.title,
       curriculum: null,
       subject: row.subject,
+      classLevel: null,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
+  }
+
+  async function listVideos(query: WorkspaceQuery, take: number): Promise<WorkspaceItem[]> {
+    // `video_jobs` has no curriculum, subject or class columns, so it cannot
+    // satisfy those filters; omit it rather than return wrong rows.
+    if (
+      query.curriculum !== undefined ||
+      query.subject !== undefined ||
+      query.classLevel !== undefined
+    ) {
+      return [];
+    }
+
+    const rows = await db
+      .select({
+        id: videoJobs.id,
+        title: videoJobs.title,
+        createdAt: videoJobs.createdAt,
+        updatedAt: videoJobs.updatedAt,
+      })
+      .from(videoJobs)
+      .where(
+        and(
+          eq(videoJobs.userId, query.userId),
+          eq(videoJobs.saved, true),
+          search([videoJobs.title], query.q),
+          cursorAfter(videoJobs.createdAt, videoJobs.id, query.cursor),
+        ),
+      )
+      .orderBy(desc(videoJobs.createdAt), desc(videoJobs.id))
+      .limit(take);
+
+    return rows.map((row) => ({
+      kind: "video",
+      type: "video",
+      id: row.id,
+      title: row.title ?? "Untitled video",
+      curriculum: null,
+      subject: null,
       classLevel: null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -251,6 +299,7 @@ export function createWorkspaceRepository(db: Database) {
         wants("assessment", query) ? listAssessments(query, take) : Promise.resolve([]),
         wants("resource", query) ? listResources(query, take) : Promise.resolve([]),
         wants("marking-scheme", query) ? listMarkingSchemes(query, take) : Promise.resolve([]),
+        wants("video", query) ? listVideos(query, take) : Promise.resolve([]),
       ]);
 
       const items = groups.flat().sort(newestFirst);
@@ -300,6 +349,13 @@ export function createWorkspaceRepository(db: Database) {
               .where(and(eq(savedMarkingSchemes.id, id), eq(savedMarkingSchemes.userId, userId)))
               .returning({ id: savedMarkingSchemes.id }),
           );
+        case "video":
+          return owned(
+            await db
+              .delete(videoJobs)
+              .where(and(eq(videoJobs.id, id), eq(videoJobs.userId, userId)))
+              .returning({ id: videoJobs.id }),
+          );
         default:
           return false;
       }
@@ -317,6 +373,27 @@ function newestFirst(a: WorkspaceItem, b: WorkspaceItem): number {
   }
 
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+/**
+ * Maps `saved_resources.kind` (which can include legacy or future values) to
+ * the stable web-facing type. Unknown resource kinds stay visible as a
+ * generic `resource` instead of breaking the list.
+ */
+const RESOURCE_TYPES: Record<string, WorkspaceType> = {
+  worksheet: "worksheet",
+  slides: "slides",
+  slide_deck: "slides",
+  "slide-deck": "slides",
+  rubric: "rubric",
+  simplification: "simplification",
+  simplified: "simplification",
+  "simplified-text": "simplification",
+  simplified_text: "simplification",
+};
+
+function resourceType(kind: string): WorkspaceType {
+  return RESOURCE_TYPES[kind.trim().toLowerCase()] ?? "resource";
 }
 
 function eqOrUndefined(column: PgColumn, value: string | undefined): SQL | undefined {
