@@ -5,9 +5,10 @@ import { createDefaultDocumentsService, type DocumentsService } from "./document
 
 export * from "./documents.schemas.js";
 export { singleUpload } from "./documents.upload.js";
-export { createDocumentsService } from "./documents.service.js";
+export { createDocumentsService, createSecondReader } from "./documents.service.js";
 export type {
   DocumentsService,
+  SecondReader,
   DocumentsServiceDeps,
   ReadyDocument,
   UploadedDocument,
