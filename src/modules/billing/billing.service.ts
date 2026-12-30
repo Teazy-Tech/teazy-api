@@ -48,7 +48,10 @@ export function createBillingService(db: any, billingRepo: BillingRepository) {
       }
 
       let amount = plan.priceNgn;
-      let currency = "NGN";
+      let currency = req.currency ?? "NGN";
+      if (currency === "USD") {
+        amount = plan.priceUsd;
+      }
       let promoCodeId: string | undefined;
 
       if (req.promoCode) {

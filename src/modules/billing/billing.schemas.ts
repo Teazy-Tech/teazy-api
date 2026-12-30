@@ -26,6 +26,7 @@ export const CheckoutRequestSchema = registry.register(
   z.object({
     planId: z.string().min(1),
     gateway: z.enum(["paystack", "flutterwave"]),
+    currency: z.enum(["NGN", "USD", "GHS", "KES"]).optional().default("NGN"),
     promoCode: z.string().optional(),
     callbackUrl: z.string().url().optional(),
   }),

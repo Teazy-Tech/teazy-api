@@ -13,6 +13,7 @@ export interface PlanDto {
 export interface CheckoutRequest {
   planId: string;
   gateway: GatewayType;
+  currency?: "NGN" | "USD" | "GHS" | "KES";
   promoCode?: string;
   callbackUrl?: string;
 }
