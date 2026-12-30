@@ -67,11 +67,12 @@ function appFor(userId: string, email?: string) {
 const withToken = (agent: request.Test) => agent.set("Authorization", "Bearer test-token");
 
 describe("API-06 against Postgres", () => {
-  it("serves the seeded curricula with one class list each", async () => {
+  it("serves the seeded curricula with form metadata and per-class subjects", async () => {
     const app = appFor(randomUUID());
     const res = await request(app).get("/api/v1/curricula");
 
     expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("public, max-age=3600");
 
     const curricula = res.body.data as Curriculum[];
     expect(curricula).toHaveLength(5);
@@ -85,6 +86,16 @@ describe("API-06 against Postgres", () => {
     expect(nigeria.classLevels).not.toContain("SSS 2");
     expect(new Set(nigeria.classLevels).size).toBe(nigeria.classLevels.length);
     expect(nigeria.subjects).toContain("Mathematics");
+    expect(nigeria).toMatchObject({
+      country: "Nigeria",
+      flag: "🇳🇬",
+      terminology: { exam: "Examination", class: "Class" },
+    });
+    expect(nigeria.subjectsByClassLevel["Primary 1"]).toContain("Basic Science");
+    expect(nigeria.subjectsByClassLevel["Primary 1"]).not.toContain("Further Mathematics");
+    expect(nigeria.subjectsByClassLevel["JSS 1"]).toContain("Business Studies");
+    expect(nigeria.subjectsByClassLevel["JSS 1"]).not.toContain("Physics");
+    expect(nigeria.subjectsByClassLevel["SS 3"]).toContain("Further Mathematics");
 
     const waec = curricula.find((item) => item.id === "waec");
     expect(waec).toBeDefined();
@@ -93,9 +104,29 @@ describe("API-06 against Postgres", () => {
     }
     expect(waec.classLevels).toEqual(["SS 3"]);
 
+    const kenya = curricula.find((item) => item.id === "kenya-cbc");
+    expect(kenya).toMatchObject({
+      country: "Kenya",
+      flag: "🇰🇪",
+      terminology: { exam: "Assessment", class: "Grade" },
+    });
+    expect(kenya?.subjectsByClassLevel["Grade 1"]).not.toContain("Agriculture");
+    expect(kenya?.subjectsByClassLevel["Grade 7"]).toContain("Agriculture");
+
     for (const item of curricula) {
       expect(item.classLevels.length).toBeGreaterThan(0);
       expect(item.subjects.length).toBeGreaterThan(0);
+      expect(Object.keys(item.subjectsByClassLevel).sort()).toEqual([...item.classLevels].sort());
+      const allSubjects = new Set(item.subjects);
+
+      for (const classLevel of item.classLevels) {
+        const classSubjects = item.subjectsByClassLevel[classLevel];
+        expect(classSubjects).toBeDefined();
+        expect(classSubjects?.length).toBeGreaterThan(0);
+        for (const subject of classSubjects ?? []) {
+          expect(allSubjects.has(subject)).toBe(true);
+        }
+      }
     }
   });
 
@@ -112,6 +143,27 @@ describe("API-06 against Postgres", () => {
       displayName: "Ada",
       role: "admin",
     });
+  });
+
+  it("creates the profile on first GET /me when no row exists", async () => {
+    const userId = randomUUID();
+    await connection.db.insert(usersInAuth).values({ id: userId });
+    const app = appFor(userId, "new@example.com");
+
+    const res = await withToken(request(app).get("/api/v1/me"));
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      id: userId,
+      email: "new@example.com",
+      displayName: null,
+      role: "user",
+    });
+
+    const created = await connection.db.query.profiles.findFirst({
+      where: eq(profiles.id, userId),
+    });
+    expect(created).toMatchObject({ id: userId, displayName: null, country: "NG" });
   });
 
   it("updates only the signed-in user's profile", async () => {

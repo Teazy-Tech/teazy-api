@@ -4,9 +4,11 @@ import { createDocumentsRouter } from "./documents.routes.js";
 import { createDefaultDocumentsService, type DocumentsService } from "./documents.service.js";
 
 export * from "./documents.schemas.js";
-export { createDocumentsService } from "./documents.service.js";
+export { singleUpload } from "./documents.upload.js";
+export { createDocumentsService, createSecondReader } from "./documents.service.js";
 export type {
   DocumentsService,
+  SecondReader,
   DocumentsServiceDeps,
   ReadyDocument,
   UploadedDocument,

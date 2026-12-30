@@ -2,6 +2,7 @@
  * Importing the module public surfaces runs their schema registration as a
  * side effect. `openapi` may import a module only through its `index.ts`.
  */
+import "../modules/assessments/index.js";
 import "../modules/curriculum/index.js";
 import "../modules/documents/index.js";
 import "../modules/lessons/index.js";

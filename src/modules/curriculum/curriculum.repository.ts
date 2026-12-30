@@ -5,13 +5,20 @@ import { curricula } from "../../db/schema/index.js";
 export interface Curriculum {
   id: string;
   name: string;
+  country: string;
+  flag: string;
+  terminology: {
+    exam: string;
+    class: string;
+  };
   classLevels: string[];
   subjects: string[];
+  subjectsByClassLevel: Record<string, string[]>;
 }
 
 /**
- * Curriculum reads only (README §6). The table is seeded by migration 0001, so
- * this module never writes; `db` is injected for tests.
+ * Curriculum reads only (README §6). The table is seeded by migrations 0001
+ * and 0005, so this module never writes; `db` is injected for tests.
  */
 export function createCurriculumRepository(db: Database) {
   return {
@@ -20,8 +27,12 @@ export function createCurriculumRepository(db: Database) {
         .select({
           id: curricula.id,
           name: curricula.name,
+          country: curricula.country,
+          flag: curricula.flag,
+          terminology: curricula.terminology,
           classLevels: curricula.classLevels,
           subjects: curricula.subjects,
+          subjectsByClassLevel: curricula.subjectsByClassLevel,
         })
         .from(curricula)
         .orderBy(asc(curricula.name));

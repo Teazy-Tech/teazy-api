@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDocumentsService, type DocumentsServiceDeps } from "./documents.service.js";
+import {
+  createDocumentsService,
+  createSecondReader,
+  type DocumentsServiceDeps,
+} from "./documents.service.js";
 
 type Gateway = DocumentsServiceDeps["gateway"];
 
@@ -177,6 +181,38 @@ describe("documents service: readDocument", () => {
         file: ["A PDF can have at most 20 pages. Split it, or upload the pages as photos."],
       },
     });
+    expect(gateway.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe("second reader: readSecondReading", () => {
+  it("reads the page with its own task and prompt version", async () => {
+    const gateway = fakeGateway("  def f(x):\n      return x  ");
+    const reader = createSecondReader({ gateway });
+    const text = await reader.readSecondReading("user-a", { bytes: JPEG, mimeType: "image/jpeg" });
+
+    expect(text).toBe("def f(x):\n      return x");
+    const [task, request, options] = gateway.generate.mock.calls[0]!;
+    expect(task).toBe("ocr-second-reading");
+    expect(options).toMatchObject({ promptVersion: "v1", userId: "user-a" });
+    expect(JSON.stringify(request.messages[0])).toContain("indentation");
+  });
+
+  it("returns null, never an error, when the call fails or nothing is readable", async () => {
+    const failing = createSecondReader({ gateway: fakeGateway(new Error("down")) });
+    const unreadable = createSecondReader({ gateway: fakeGateway("[UNREADABLE]") });
+    const upload = { bytes: JPEG, mimeType: "image/jpeg" };
+
+    await expect(failing.readSecondReading("user-a", upload)).resolves.toBeNull();
+    await expect(unreadable.readSecondReading("user-a", upload)).resolves.toBeNull();
+  });
+
+  it("returns null for a file that fails the checks, without calling a model", async () => {
+    const gateway = fakeGateway("text");
+    const reader = createSecondReader({ gateway });
+    await expect(
+      reader.readSecondReading("user-a", { bytes: new Uint8Array(), mimeType: "image/jpeg" }),
+    ).resolves.toBeNull();
     expect(gateway.generate).not.toHaveBeenCalled();
   });
 });
