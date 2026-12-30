@@ -3,7 +3,7 @@ import { buildCacheKey } from "./decorators/cache.js";
 import { createCircuitBreaker, type CircuitBreaker } from "./decorators/circuitBreaker.js";
 import { estimateCostUsd, type ModelPrice } from "./decorators/prices.js";
 import { DEFAULT_RETRY_POLICY, withJitteredRetry, type RetryPolicy } from "./decorators/retry.js";
-import type { AiCacheStore, AiCallStore } from "./decorators/stores.js";
+import type { AiCacheStore, AiCallInput, AiCallStore } from "./decorators/stores.js";
 import { AiError, toAiError, type AttemptFailure } from "./errors.js";
 import { AI_ROUTES, type AiRoutes, type AiTask, type TaskRoute } from "./routes.config.js";
 import { parseStructured, retryInstruction, toProviderSchema, type Repair } from "./structured.js";
@@ -57,6 +57,11 @@ export interface AttemptEvent {
   status?: number;
 }
 
+export interface StreamOptions extends GenerateOptions {
+  /** Called with each piece of text as it arrives, in order. */
+  onText: (delta: string) => void;
+}
+
 export interface StructuredOptions extends GenerateOptions {
   /**
    * Task-specific fix-ups applied to the parsed JSON before validation, for
@@ -89,6 +94,11 @@ export interface AiGatewayDeps {
   cache?: AiCacheStore;
   /** Records one `ai_calls` row per `generate` call. */
   meter?: AiCallStore;
+  /**
+   * Called when the meter cannot write its row. Metering never fails or
+   * changes the caller's request; the error is only reported here.
+   */
+  onMeterError?: (error: unknown, row: AiCallInput) => void;
   /** Override the default model price table. */
   prices?: Record<string, ModelPrice>;
 }
@@ -111,6 +121,13 @@ export interface AiGateway {
     request: GenerateRequest,
     options?: StructuredOptions,
   ): Promise<StructuredResult<T>>;
+  /**
+   * Streams the answer through `onText` and resolves with the full result.
+   * Falls back to the second model only while nothing has been sent; once text
+   * has reached the caller a failure is thrown as it is. Never cached; metered
+   * like `generate`.
+   */
+  stream(task: AiTask, request: GenerateRequest, options: StreamOptions): Promise<GenerateResult>;
 }
 
 function abortReason(signal: AbortSignal): Promise<never> {
@@ -165,9 +182,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const breaker = deps.circuitBreaker ?? createCircuitBreaker(DEFAULT_BREAKER);
   const retry = deps.retry ?? DEFAULT_RETRY_POLICY;
 
-  async function meterCall(row: Parameters<AiCallStore["record"]>[0]): Promise<void> {
+  async function meterCall(row: AiCallInput): Promise<void> {
     if (!deps.meter) return;
-    await deps.meter.record(row);
+    try {
+      await deps.meter.record(row);
+    } catch (error) {
+      deps.onMeterError?.(error, row);
+    }
   }
 
   async function generateFromProviders(
@@ -365,5 +386,188 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     });
   }
 
-  return { generate, generateStructured };
+  async function streamAttempt(
+    provider: LlmProvider,
+    ref: ModelRef,
+    route: TaskRoute,
+    request: GenerateRequest,
+    options: StreamOptions,
+    emitted: { value: boolean },
+  ): Promise<ProviderResponse> {
+    const controller = new AbortController();
+    const timeout = new AiError("TIMEOUT", `${ref.provider}/${ref.model} timed out`, ref);
+    const timer = setTimeout(() => controller.abort(timeout), route.timeoutMs);
+    const onOuterAbort = () =>
+      controller.abort(new AiError("ABORTED", "request cancelled by caller", ref));
+    if (options.signal?.aborted) onOuterAbort();
+    options.signal?.addEventListener("abort", onOuterAbort, { once: true });
+
+    const providerRequest = {
+      ...request,
+      model: ref.model,
+      maxOutputTokens: request.maxOutputTokens ?? route.maxOutputTokens,
+      signal: controller.signal,
+    };
+    let text = "";
+    let usage: ProviderResponse["usage"];
+    let finishReason: string | undefined;
+
+    async function consume(): Promise<void> {
+      const chunks = provider.stream
+        ? provider.stream(providerRequest)
+        : (async function* () {
+            yield await provider.generate(providerRequest);
+          })();
+      for await (const chunk of chunks) {
+        if (controller.signal.aborted) break;
+        if (chunk.usage) usage = chunk.usage;
+        if (chunk.finishReason) finishReason = chunk.finishReason;
+        if (chunk.text) {
+          text += chunk.text;
+          emitted.value = true;
+          options.onText(chunk.text);
+        }
+      }
+    }
+
+    try {
+      await Promise.race([consume(), abortReason(controller.signal)]);
+      if (!text.trim()) {
+        throw new AiError("EMPTY_RESPONSE", `${ref.provider} returned no text`, ref);
+      }
+      return { text, usage, finishReason };
+    } catch (err) {
+      if (controller.signal.aborted && controller.signal.reason instanceof AiError) {
+        throw controller.signal.reason;
+      }
+      throw toAiError(err, ref);
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onOuterAbort);
+    }
+  }
+
+  async function streamFromProviders(
+    task: AiTask,
+    request: GenerateRequest,
+    options: StreamOptions,
+  ): Promise<GenerateResult> {
+    const route = routes[task];
+    const candidates: Array<{ ref: ModelRef; role: "primary" | "fallback" }> = [
+      { ref: route.primary, role: "primary" },
+      { ref: route.fallback, role: "fallback" },
+    ];
+    const failures: AttemptFailure[] = [];
+    const emitted = { value: false };
+
+    for (const { ref, role } of candidates) {
+      const provider = deps.providers[ref.provider];
+      const started = now();
+      const circuitKey = breaker.key(ref.provider, ref.model);
+
+      if (!breaker.allow(circuitKey)) {
+        deps.onAttempt?.({
+          task,
+          ...ref,
+          role,
+          ok: false,
+          durationMs: 0,
+          errorCode: "CIRCUIT_OPEN",
+        });
+        failures.push({ provider: ref.provider, model: ref.model, code: "CIRCUIT_OPEN" });
+        continue;
+      }
+
+      try {
+        if (!provider) {
+          throw new AiError("NOT_CONFIGURED", `${ref.provider} is not configured`, ref);
+        }
+        const response = await streamAttempt(provider, ref, route, request, options, emitted);
+        breaker.recordSuccess(circuitKey);
+        deps.onAttempt?.({ task, ...ref, role, ok: true, durationMs: now() - started });
+        return {
+          ...response,
+          task,
+          provider: ref.provider,
+          model: ref.model,
+          usedFallback: role === "fallback",
+          failures,
+          cached: false,
+        };
+      } catch (err) {
+        const error = toAiError(err, ref);
+        if (error.code !== "ABORTED") breaker.recordFailure(circuitKey);
+        deps.onAttempt?.({
+          task,
+          ...ref,
+          role,
+          ok: false,
+          durationMs: now() - started,
+          errorCode: error.code,
+          status: error.status,
+        });
+        // Cancelled, or text already reached the caller: a fallback would repeat or mix answers.
+        if (error.code === "ABORTED" || emitted.value) throw error;
+        failures.push({
+          provider: ref.provider,
+          model: ref.model,
+          code: error.code,
+          status: error.status,
+        });
+      }
+    }
+
+    throw new AiError("PROVIDER_UNAVAILABLE", `every model for ${task} failed`, {
+      attempts: failures,
+    });
+  }
+
+  async function stream(
+    task: AiTask,
+    request: GenerateRequest,
+    options: StreamOptions,
+  ): Promise<GenerateResult> {
+    const promptVersion = options.promptVersion ?? "v1";
+    const cacheKey = buildCacheKey({ task, promptVersion, request });
+    const started = now();
+    try {
+      const result = await streamFromProviders(task, request, options);
+      await meterCall({
+        task,
+        provider: result.provider,
+        model: result.model,
+        promptVersion,
+        userId: options.userId,
+        inputTokens: result.usage?.inputTokens ?? 0,
+        outputTokens: result.usage?.outputTokens ?? 0,
+        costUsd: estimateCostUsd(result.model, result.usage ?? {}, deps.prices),
+        durationMs: now() - started,
+        ok: true,
+        cached: false,
+        cacheKey,
+      });
+      return result;
+    } catch (err) {
+      const route = routes[task];
+      const error = toAiError(err, route.primary);
+      await meterCall({
+        task,
+        provider: error.provider ?? route.primary.provider,
+        model: error.model ?? route.primary.model,
+        promptVersion,
+        userId: options.userId,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        durationMs: now() - started,
+        ok: false,
+        errorCode: error.code,
+        cached: false,
+        cacheKey,
+      });
+      throw err;
+    }
+  }
+
+  return { generate, generateStructured, stream };
 }

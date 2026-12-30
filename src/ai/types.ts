@@ -49,8 +49,17 @@ export interface ProviderResponse {
   finishReason?: string;
 }
 
+/** One piece of a streamed answer. Usage and finish reason usually arrive on the last chunk. */
+export interface ProviderStreamChunk {
+  text?: string;
+  usage?: TokenUsage;
+  finishReason?: string;
+}
+
 /** Strategy interface: one implementation per vendor in `providers/`. */
 export interface LlmProvider {
   readonly name: ProviderName;
   generate(request: ProviderRequest): Promise<ProviderResponse>;
+  /** Streams the answer. Providers without it are streamed as one chunk from `generate`. */
+  stream?(request: ProviderRequest): AsyncIterable<ProviderStreamChunk>;
 }

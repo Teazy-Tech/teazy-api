@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AiError } from "../errors.js";
 import { createAiGateway } from "../gateway.js";
 import { createFakeProvider } from "../providers/fake.js";
@@ -127,5 +127,54 @@ describe("AI gateway: meter and cache", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ok: false, cached: false, errorCode: "PROVIDER_UNAVAILABLE" });
     expect(await cache.get(rows[0]!.cacheKey!)).toBeUndefined();
+  });
+
+  it("never fails the request when the meter cannot write, and reports the row", async () => {
+    const failure = new Error("database unavailable");
+    const onMeterError = vi.fn();
+    const gateway = createAiGateway({
+      providers: { gemini: createFakeProvider("gemini", ["primary answer"]) },
+      routes,
+      meter: {
+        record: async () => {
+          throw failure;
+        },
+        list: async () => [],
+      },
+      onMeterError,
+      retry: instantRetry,
+    });
+
+    const result = await gateway.generate("quiz", request, { userId: "user-a" });
+
+    expect(result.text).toBe("primary answer");
+    expect(onMeterError).toHaveBeenCalledTimes(1);
+    expect(onMeterError.mock.calls[0]![0]).toBe(failure);
+    expect(onMeterError.mock.calls[0]![1]).toMatchObject({
+      task: "quiz",
+      userId: "user-a",
+      ok: true,
+    });
+  });
+
+  it("keeps the provider error when the meter also fails", async () => {
+    const gateway = createAiGateway({
+      providers: {
+        gemini: createFakeProvider("gemini", [new AiError("UNAVAILABLE", "down", { status: 503 })]),
+        openai: createFakeProvider("openai", [new AiError("UNAVAILABLE", "down", { status: 503 })]),
+      },
+      routes,
+      meter: {
+        record: async () => {
+          throw new Error("database unavailable");
+        },
+        list: async () => [],
+      },
+      retry: instantRetry,
+    });
+
+    await expect(gateway.generate("quiz", request)).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+    });
   });
 });

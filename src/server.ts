@@ -2,6 +2,8 @@ import { createApp } from "./app.js";
 import { getEnv } from "./config/env.js";
 import { createLogger } from "./core/logger.js";
 import { createDb } from "./db/client.js";
+import { createSentryReporter } from "./integrations/monitoring/sentry.js";
+import { createGenerationGuards } from "./middleware/requestSafety.js";
 import { createModulesRouter } from "./modules/index.js";
 
 const env = getEnv();
@@ -12,10 +14,13 @@ const logger = createLogger({
 
 const { client, db } = createDb(env.DATABASE_URL);
 
+const reportError = createSentryReporter({ dsn: env.SENTRY_DSN, environment: env.NODE_ENV });
+
 const app = createApp({
   logger,
+  reportError,
   corsOrigins: env.CORS_ORIGINS,
-  apiRouter: createModulesRouter(db),
+  apiRouter: createModulesRouter(db, { generationGuards: createGenerationGuards(db) }),
   exposeDocs: env.NODE_ENV !== "production",
   readiness: async () => {
     await client`select 1`;
@@ -41,7 +46,7 @@ function shutdown(signal: NodeJS.Signals): void {
   });
 
   setTimeout(() => {
-    logger.error("shutdown timed out");
+    logger.error("forced shutdown due to timeout");
     process.exit(1);
   }, 10_000).unref();
 }

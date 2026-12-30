@@ -5,12 +5,21 @@ import {
   type Part,
 } from "@google/genai";
 import { AiError, toAiError } from "../errors.js";
-import type { ChatMessage, LlmProvider, ProviderRequest, ProviderResponse } from "../types.js";
+import type {
+  ChatMessage,
+  LlmProvider,
+  ProviderRequest,
+  ProviderResponse,
+  ProviderStreamChunk,
+} from "../types.js";
 
 /** The part of the Gemini SDK this adapter uses. Tests pass a fake. */
 export interface GeminiClient {
   models: {
     generateContent(params: GenerateContentParameters): Promise<GeminiResponse>;
+    generateContentStream?(
+      params: GenerateContentParameters,
+    ): Promise<AsyncIterable<GeminiResponse>>;
   };
 }
 
@@ -109,6 +118,40 @@ export function createGeminiProvider(client: GeminiClient): LlmProvider {
           outputTokens: response.usageMetadata?.candidatesTokenCount,
         },
       };
+    },
+
+    async *stream(request: ProviderRequest): AsyncIterable<ProviderStreamChunk> {
+      const context = { provider: "gemini" as const, model: request.model };
+      if (!client.models.generateContentStream) {
+        yield await this.generate(request);
+        return;
+      }
+      try {
+        const responses = await client.models.generateContentStream(toGeminiParams(request));
+        for await (const response of responses) {
+          const finishReason = response.candidates?.[0]?.finishReason;
+          if (
+            response.promptFeedback?.blockReason ||
+            (finishReason && BLOCKED_FINISH_REASONS.has(finishReason))
+          ) {
+            throw new AiError("CONTENT_BLOCKED", "gemini blocked the request", context);
+          }
+          yield {
+            text: response.text ?? "",
+            finishReason,
+            ...(response.usageMetadata
+              ? {
+                  usage: {
+                    inputTokens: response.usageMetadata.promptTokenCount,
+                    outputTokens: response.usageMetadata.candidatesTokenCount,
+                  },
+                }
+              : {}),
+          };
+        }
+      } catch (err) {
+        throw toAiError(err, context);
+      }
     },
   };
 }
