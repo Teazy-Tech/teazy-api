@@ -3,6 +3,7 @@ import { createAssessmentsModule } from "./assessments/index.js";
 import { createBillingModule } from "./billing/index.js";
 import { createCurriculumModule } from "./curriculum/index.js";
 import { createDocumentsModule } from "./documents/index.js";
+import { createJobsModule } from "./jobs/index.js";
 import { createLessonsModule } from "./lessons/index.js";
 import { createMeModule } from "./me/index.js";
 import { createQuizzesModule } from "./quizzes/index.js";
@@ -33,6 +34,7 @@ export function createModulesRouter(
   router.use("/", createBillingModule(database));
   router.use("/curricula", createCurriculumModule(database));
   router.use("/documents", createDocumentsModule());
+  router.use("/jobs", createJobsModule(database));
   router.use("/lessons", createLessonsModule(database, { quota, guards: guards("lessons") }));
   router.use("/me", createMeModule(database));
   router.use("/quizzes", createQuizzesModule(database, { quota, guards: guards("quizzes") }));

@@ -46,7 +46,7 @@ function shutdown(signal: NodeJS.Signals): void {
   });
 
   setTimeout(() => {
-    logger.error("shutdown timed out");
+    logger.error("forced shutdown due to timeout");
     process.exit(1);
   }, 10_000).unref();
 }

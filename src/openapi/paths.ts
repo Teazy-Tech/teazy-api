@@ -5,6 +5,7 @@
 import "../modules/assessments/index.js";
 import "../modules/curriculum/index.js";
 import "../modules/documents/index.js";
+import "../modules/jobs/index.js";
 import "../modules/lessons/index.js";
 import "../modules/me/index.js";
 import "../modules/quizzes/index.js";
