@@ -27,7 +27,8 @@ export function createBillingRepository(db: Database) {
             status: data.status,
             currentPeriodEnd: data.currentPeriodEnd ?? existing.currentPeriodEnd,
             paystackCustomerCode: data.paystackCustomerCode ?? existing.paystackCustomerCode,
-            paystackSubscriptionCode: data.paystackSubscriptionCode ?? existing.paystackSubscriptionCode,
+            paystackSubscriptionCode:
+              data.paystackSubscriptionCode ?? existing.paystackSubscriptionCode,
             updatedAt: new Date(),
           })
           .where(eq(subscriptions.userId, data.userId))

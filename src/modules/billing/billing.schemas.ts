@@ -73,7 +73,8 @@ registry.registerPath({
   operationId: "createCheckout",
   tags: ["billing"],
   summary: "Initialize a payment checkout session.",
-  description: "Creates a checkout session with Paystack or Flutterwave and returns the authorization URL.",
+  description:
+    "Creates a checkout session with Paystack or Flutterwave and returns the authorization URL.",
   security: [{ bearerAuth: [] }],
   request: {
     body: {

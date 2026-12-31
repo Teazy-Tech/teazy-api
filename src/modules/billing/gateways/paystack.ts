@@ -16,7 +16,9 @@ export class PaystackAdapter {
     this.secretKey = secretKey;
   }
 
-  async initialize(options: GatewayCheckoutOptions): Promise<{ authorizationUrl: string; reference: string }> {
+  async initialize(
+    options: GatewayCheckoutOptions,
+  ): Promise<{ authorizationUrl: string; reference: string }> {
     // In production or tests without real keys, return mock or call API
     if (this.secretKey.startsWith("sk_test_mock") || !process.env.PAYSTACK_SECRET_KEY) {
       return {

@@ -22,13 +22,29 @@ describe("Billing Routes", () => {
       },
       insert: vi.fn().mockImplementation((table) => ({
         values: vi.fn().mockImplementation((val) => ({
-          returning: vi.fn().mockResolvedValue([{ id: "sub_123", userId: val.userId || "user_1", plan: val.plan || "standard", status: val.status || "active", currentPeriodEnd: val.currentPeriodEnd || null }]),
+          returning: vi.fn().mockResolvedValue([
+            {
+              id: "sub_123",
+              userId: val.userId || "user_1",
+              plan: val.plan || "standard",
+              status: val.status || "active",
+              currentPeriodEnd: val.currentPeriodEnd || null,
+            },
+          ]),
         })),
       })),
       update: vi.fn().mockImplementation((table) => ({
         set: vi.fn().mockImplementation((val) => ({
           where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: "sub_123", userId: "user_1", plan: val.plan || "standard", status: val.status || "active", currentPeriodEnd: val.currentPeriodEnd || null }]),
+            returning: vi.fn().mockResolvedValue([
+              {
+                id: "sub_123",
+                userId: "user_1",
+                plan: val.plan || "standard",
+                status: val.status || "active",
+                currentPeriodEnd: val.currentPeriodEnd || null,
+              },
+            ]),
           }),
         })),
       })),

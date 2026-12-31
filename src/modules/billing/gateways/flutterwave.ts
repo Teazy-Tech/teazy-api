@@ -8,7 +8,9 @@ export class FlutterwaveAdapter {
     this.secretKey = secretKey;
   }
 
-  async initialize(options: GatewayCheckoutOptions & { customerName?: string }): Promise<{ authorizationUrl: string; reference: string }> {
+  async initialize(
+    options: GatewayCheckoutOptions & { customerName?: string },
+  ): Promise<{ authorizationUrl: string; reference: string }> {
     if (this.secretKey.startsWith("FLWSECK_TEST-mock") || !process.env.FLUTTERWAVE_SECRET_KEY) {
       return {
         authorizationUrl: `https://checkout.flutterwave.com/mock-${options.reference}`,

@@ -17,18 +17,28 @@ export const PLANS: PlanDto[] = [
     name: "Standard Plan",
     description: "Unlimited AI lesson and quiz generations with video allowance.",
     priceNgn: 500000, // 5,000 NGN in minor units (kobo)
-    priceUsd: 1000,  // $10.00
+    priceUsd: 1000, // $10.00
     interval: "monthly",
-    features: ["Unlimited lessons & quizzes", "20 video generations", "Priority generation speed", "PDF & Word downloads"],
+    features: [
+      "Unlimited lessons & quizzes",
+      "20 video generations",
+      "Priority generation speed",
+      "PDF & Word downloads",
+    ],
   },
   {
     id: "plan_pro",
     name: "Pro Plan",
     description: "Full suite with unlimited AI resources and advanced assessment grading.",
     priceNgn: 1500000, // 15,000 NGN in minor units
-    priceUsd: 3000,  // $30.00
+    priceUsd: 3000, // $30.00
     interval: "monthly",
-    features: ["Everything in Standard", "1000 assessment grading credits", "Advanced rubric customization", "Dedicated support"],
+    features: [
+      "Everything in Standard",
+      "1000 assessment grading credits",
+      "Advanced rubric customization",
+      "Dedicated support",
+    ],
   },
 ];
 
@@ -41,7 +51,11 @@ export function createBillingService(db: any, billingRepo: BillingRepository) {
       return PLANS;
     },
 
-    async createCheckout(userId: string, email: string, req: CheckoutRequest): Promise<CheckoutResponse> {
+    async createCheckout(
+      userId: string,
+      email: string,
+      req: CheckoutRequest,
+    ): Promise<CheckoutResponse> {
       const plan = PLANS.find((p) => p.id === req.planId);
       if (!plan) {
         throw new Error("Invalid plan ID");
@@ -151,7 +165,11 @@ export function createBillingService(db: any, billingRepo: BillingRepository) {
       };
     },
 
-    async fulfillWebhook(gateway: "paystack" | "flutterwave", reference: string, status: "success" | "failed") {
+    async fulfillWebhook(
+      gateway: "paystack" | "flutterwave",
+      reference: string,
+      status: "success" | "failed",
+    ) {
       const payment = await billingRepo.findPaymentByReference(reference);
       if (!payment) {
         return { handled: false, reason: "Payment reference not found" };

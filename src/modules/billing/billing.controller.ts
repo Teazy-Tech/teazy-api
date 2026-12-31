@@ -19,7 +19,11 @@ export function createBillingController(billingService: BillingService) {
       }
 
       try {
-        const result = await billingService.createCheckout(user.id, user.email || "teacher@teazy.app", req.body);
+        const result = await billingService.createCheckout(
+          user.id,
+          user.email || "teacher@teazy.app",
+          req.body,
+        );
         res.json(result);
       } catch (error: any) {
         res.status(400).json({ error: { message: error.message } });
