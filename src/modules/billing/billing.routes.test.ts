@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import express from "express";
+import express, { type Request, type Response } from "express";
 import request from "supertest";
 import { createBillingModule } from "./index.js";
 
 describe("Billing Routes", () => {
   let app: express.Express;
-  let mockDb: any;
+  let mockDb: Record<string, unknown>;
 
   beforeEach(() => {
     mockDb = {
@@ -20,7 +20,7 @@ describe("Billing Routes", () => {
           findFirst: vi.fn().mockResolvedValue(null),
         },
       },
-      insert: vi.fn().mockImplementation((table) => ({
+      insert: vi.fn().mockImplementation((_table) => ({
         values: vi.fn().mockImplementation((val) => ({
           returning: vi.fn().mockResolvedValue([
             {
@@ -33,7 +33,7 @@ describe("Billing Routes", () => {
           ]),
         })),
       })),
-      update: vi.fn().mockImplementation((table) => ({
+      update: vi.fn().mockImplementation((_table) => ({
         set: vi.fn().mockImplementation((val) => ({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([
@@ -50,9 +50,9 @@ describe("Billing Routes", () => {
       })),
     };
 
-    const billingModule = createBillingModule(mockDb, {
-      authenticate: (req: any, _res: any, next: any) => {
-        req.user = { id: "user_1", email: "teacher@teazy.app" };
+    const billingModule = createBillingModule(mockDb as never, {
+      authenticate: (_req: Request, _res: Response, next: () => void) => {
+        (_req as Request & { user?: unknown }).user = { id: "user_1", email: "teacher@teazy.app" };
         next();
       },
     });

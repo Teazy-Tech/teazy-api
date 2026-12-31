@@ -1,16 +1,17 @@
 import { Router, type RequestHandler } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
 import { validate } from "../../middleware/validate.js";
-import { createBillingController } from "./billing.controller.js";
+import type { BillingController } from "./billing.controller.js";
 import { CheckoutRequestSchema } from "./billing.schemas.js";
-import type { BillingService } from "./billing.service.js";
 
-export function createBillingRouter(
-  billingService: BillingService,
-  options: { authenticate?: RequestHandler } = {},
-): Router {
+export interface BillingRouterOptions {
+  controller: BillingController;
+  authenticate?: RequestHandler;
+}
+
+export function createBillingRouter(options: BillingRouterOptions): Router {
   const auth = options.authenticate ?? authenticate();
-  const controller = createBillingController(billingService);
+  const { controller } = options;
   const router = Router();
 
   router.get("/plans", controller.listPlans);

@@ -43,14 +43,22 @@ export class PaystackAdapter {
       }),
     });
 
-    const data = (await res.json()) as any;
+    const data = (await res.json()) as {
+      status?: boolean;
+      message?: string;
+      data?: {
+        authorization_url?: string;
+        reference?: string;
+      };
+    };
     if (!data.status) {
-      throw new Error(`Paystack initialization failed: ${data.message || "Unknown error"}`);
+      const message = typeof data.message === "string" ? data.message : "Unknown error";
+      throw new Error(`Paystack initialization failed: ${message}`);
     }
 
     return {
-      authorizationUrl: data.data.authorization_url,
-      reference: data.data.reference,
+      authorizationUrl: data.data?.authorization_url ?? "",
+      reference: data.data?.reference ?? options.reference,
     };
   }
 

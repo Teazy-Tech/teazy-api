@@ -42,7 +42,7 @@ export const PLANS: PlanDto[] = [
   },
 ];
 
-export function createBillingService(db: any, billingRepo: BillingRepository) {
+export function createBillingService(billingRepo: BillingRepository) {
   const paystack = new PaystackAdapter();
   const flutterwave = new FlutterwaveAdapter();
 
@@ -53,7 +53,7 @@ export function createBillingService(db: any, billingRepo: BillingRepository) {
 
     async createCheckout(
       userId: string,
-      email: string,
+      _email: string,
       req: CheckoutRequest,
     ): Promise<CheckoutResponse> {
       const plan = PLANS.find((p) => p.id === req.planId);
@@ -61,11 +61,8 @@ export function createBillingService(db: any, billingRepo: BillingRepository) {
         throw new Error("Invalid plan ID");
       }
 
-      let amount = plan.priceNgn;
-      let currency = req.currency ?? "NGN";
-      if (currency === "USD") {
-        amount = plan.priceUsd;
-      }
+      const currency = req.currency ?? "NGN";
+      const amount = currency === "USD" ? plan.priceUsd : plan.priceNgn;
       let promoCodeId: string | undefined;
 
       if (req.promoCode) {
@@ -99,26 +96,27 @@ export function createBillingService(db: any, billingRepo: BillingRepository) {
         status: "pending",
       });
 
-      let authorizationUrl = "";
-      if (req.gateway === "paystack") {
-        const res = await paystack.initialize({
-          email,
-          amount,
-          currency,
-          reference,
-          callbackUrl: req.callbackUrl,
-        });
-        authorizationUrl = res.authorizationUrl;
-      } else {
-        const res = await flutterwave.initialize({
-          email,
-          amount,
-          currency,
-          reference,
-          callbackUrl: req.callbackUrl,
-        });
-        authorizationUrl = res.authorizationUrl;
-      }
+      const gatewayChoice = req.gateway === "flutterwave" ? "flutterwave" : "paystack";
+      const authorizationUrl =
+        gatewayChoice === "paystack"
+          ? (
+              await paystack.initialize({
+                email,
+                amount,
+                currency,
+                reference,
+                callbackUrl: req.callbackUrl,
+              })
+            ).authorizationUrl
+          : (
+              await flutterwave.initialize({
+                email,
+                amount,
+                currency,
+                reference,
+                callbackUrl: req.callbackUrl,
+              })
+            ).authorizationUrl;
 
       return {
         authorizationUrl,

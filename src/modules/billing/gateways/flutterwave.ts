@@ -37,19 +37,15 @@ export class FlutterwaveAdapter {
       }),
     });
 
-    const data = (await res.json()) as {
-      status?: string;
-      message?: string;
-      data?: {
-        link?: string;
-      };
-    };
+    const data = (await res.json()) as Record<string, unknown>;
     if (data.status !== "success") {
-      throw new Error(`Flutterwave initialization failed: ${data.message || "Unknown error"}`);
+      const message = typeof data.message === "string" ? data.message : "Unknown error";
+      throw new Error(`Flutterwave initialization failed: ${message}`);
     }
 
+    const responseData = data.data as { link?: string } | undefined;
     return {
-      authorizationUrl: data.data?.link ?? "",
+      authorizationUrl: responseData?.link ?? "",
       reference: options.reference,
     };
   }

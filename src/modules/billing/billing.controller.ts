@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import type { BillingService } from "./billing.service.ts";
+import type { BillingService } from "./billing.service.js";
 import { PaystackAdapter, FlutterwaveAdapter } from "./gateways/index.js";
 
 export function createBillingController(billingService: BillingService) {
@@ -13,7 +13,7 @@ export function createBillingController(billingService: BillingService) {
     },
 
     async createCheckout(req: Request, res: Response) {
-      const user = (req as any).user;
+      const user = (req as Request & { user?: { id: string; email?: string } }).user;
       if (!user) {
         return res.status(401).json({ error: { message: "Unauthorized" } });
       }
@@ -25,13 +25,14 @@ export function createBillingController(billingService: BillingService) {
           req.body,
         );
         res.json(result);
-      } catch (error: any) {
-        res.status(400).json({ error: { message: error.message } });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Unknown error";
+        res.status(400).json({ error: { message } });
       }
     },
 
     async getSubscription(req: Request, res: Response) {
-      const user = (req as any).user;
+      const user = (req as Request & { user?: { id: string } }).user;
       if (!user) {
         return res.status(401).json({ error: { message: "Unauthorized" } });
       }
@@ -41,7 +42,7 @@ export function createBillingController(billingService: BillingService) {
     },
 
     async cancelSubscription(req: Request, res: Response) {
-      const user = (req as any).user;
+      const user = (req as Request & { user?: { id: string } }).user;
       if (!user) {
         return res.status(401).json({ error: { message: "Unauthorized" } });
       }

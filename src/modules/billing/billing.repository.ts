@@ -55,10 +55,10 @@ export function createBillingRepository(db: Database) {
       paystackReference: string;
       amountMinor: number;
       currency: string;
-      purpose: any;
+      purpose: string;
       promoCodeId?: string;
-      status?: any;
-      metadata?: any;
+      status?: string;
+      metadata?: Record<string, unknown>;
     }) {
       const [payment] = await db
         .insert(payments)
@@ -82,7 +82,7 @@ export function createBillingRepository(db: Database) {
       });
     },
 
-    async updatePaymentStatus(reference: string, status: any) {
+    async updatePaymentStatus(reference: string, status: string) {
       const [updated] = await db
         .update(payments)
         .set({ status, updatedAt: new Date() })
@@ -101,7 +101,7 @@ export function createBillingRepository(db: Database) {
       promoCodeId: string;
       userId: string;
       paymentId?: string;
-      purpose?: any;
+      purpose?: string;
     }) {
       const [redemption] = await db
         .insert(promoRedemptions)
